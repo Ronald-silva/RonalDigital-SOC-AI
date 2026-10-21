@@ -1,0 +1,350 @@
+/**
+ * Capacidades de ENTREGAS — módulo opcional de transportadora (ADR-0005).
+ *
+ * As tabelas só existem depois que o administrador instala `entregas` em
+ * `/admin/modulos`. Tool chamada sem o módulo instalado LANÇA, apontando a
+ * causa — nunca devolve vazio em silêncio, que o modelo leria como "não há
+ * entregas para este cliente".
+ *
+ * ─── A regra que organiza este arquivo (SPEC-04 §2) ─────────────────────────
+ *
+ * **O modelo propõe, o código decide.** Nenhuma tool aqui aceita
+ * `organization_id`, `account_id`, `contact_id`, credencial, URL, preço ou
+ * estado. A conta sai do CONTATO DO TURNO, que o `McpContext` carrega como
+ * contexto de confiança e o modelo não alcança \[Aud\].
+ *
+ * Uma tool que aceitasse `contact_id` deixaria o modelo pedir entrega pela
+ * conta de outro cliente da transportadora — e cobrar outra empresa — bastando
+ * escrever outro id. É o invariante I-4, em forma de assinatura de função.
+ *
+ * Este arquivo traz as três que NÃO criam entrega. `pedir_confirmacao` e
+ * `confirmar` ficam separadas de propósito: elas levam à cobrança.
+ */
+import { z } from "zod";
+
+import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
+import { resolverContaDoContato } from "@/lib/entregas/autorizacao";
+import { chamar } from "@/lib/entregas/gateway/transporte";
+import { itemDoVeiculo, lerConsultarValores } from "@/lib/entregas/gateway/respostas";
+import { canonicalizarPayload, payloadHash } from "@/lib/entregas/estados";
+import { lerLimites, tetoEmCentavos } from "@/lib/entregas/limites";
+import { criarRascunho } from "@/lib/entregas/rascunho";
+import {
+  conversaAbertaDoContato,
+  entregaDaConta,
+  entregasDaConta,
+  gravarCotacao,
+  nomeDoContato,
+  regravarPayload,
+  solicitacaoEmMontagem,
+} from "@/lib/entregas/tools/dados";
+import {
+  VEICULO_DO_PILOTO,
+  enderecoParaApi,
+  montar,
+  type PedidoDoCliente,
+} from "@/lib/entregas/tools/montagem";
+
+import type { McpContext, McpToolDefinition } from "../types";
+
+const MODULO_NAO_INSTALADO =
+  "módulo de entregas não está instalado nesta instalação (peça ao administrador para instalar " +
+  "em Configurações da instalação › Módulos) — esta capacidade não deveria estar ligada em " +
+  "nenhum agente enquanto isso";
+
+function ehTabelaInexistente(erro: unknown): boolean {
+  return (erro as { code?: string } | null)?.code === "42P01";
+}
+
+/** Toda falha de banco passa por aqui: tabela ausente vira causa, não "erro genérico". */
+async function comModulo<T>(rotulo: string, acao: () => Promise<T>): Promise<T> {
+  try {
+    return await acao();
+  } catch (erro) {
+    if (ehTabelaInexistente(erro)) throw new Error(`${rotulo}: ${MODULO_NAO_INSTALADO}`);
+    throw erro;
+  }
+}
+
+/** O limite de "minhas entregas" (SPEC-01 §7) \[Hip: até 5\]. */
+const LIMITE_DA_LISTA = 5;
+
+/**
+ * O que toda tool do módulo faz antes de qualquer coisa: achar de quem é a
+ * conversa e por qual conta ela pode pedir.
+ *
+ * Sem contato do turno — rota HTTP, MCP externo, agente sem conversa — a
+ * resposta é a mesma de número não cadastrado. Deliberado: fora de uma conversa
+ * não há cliente identificado, e identificar "pelo argumento" é o que I-4 proíbe.
+ */
+async function contexto(ctx: McpContext, rotulo: string) {
+  if (!ctx.contatoDoTurno) {
+    return { ok: false as const, motivo: "sem_contato_do_turno" };
+  }
+  const db = getRequestPool();
+  const conta = await comModulo(rotulo, () =>
+    resolverContaDoContato(db, ctx.organizationId, ctx.contatoDoTurno!),
+  );
+  if (!conta) return { ok: false as const, motivo: "nao_autorizado" };
+  return { ok: true as const, db, conta, contactId: ctx.contatoDoTurno };
+}
+
+/** A recusa que o modelo lê. Mesma forma nos dois motivos, de propósito. */
+const NAO_AUTORIZADO = {
+  permitido: false,
+  motivo: "nao_autorizado",
+  mensagem:
+    "este número não está cadastrado para pedir entregas nesta conta. Avise que a Central vai " +
+    "verificar o cadastro e transfira — não monte pedido nem prometa prazo.",
+} as const;
+
+/* ── rascunhar ─────────────────────────────────────────────────────────────── */
+
+const rascunharShape = {
+  endereco_entrega: z
+    .string()
+    .min(1)
+    .describe("Endereço de ENTREGA como o cliente escreveu: rua, número e bairro."),
+  responsavel_entrega: z.string().min(1).describe("Nome de quem RECEBE a mercadoria."),
+  endereco_coleta: z
+    .string()
+    .optional()
+    .describe("Endereço de RETIRADA. Deixe vazio para usar o padrão da conta do cliente."),
+  responsavel_coleta: z
+    .string()
+    .optional()
+    .describe("Quem ENTREGA ao motoboy. Vazio usa o nome do contato, depois o padrão da conta."),
+  observacao: z.string().optional().describe("Ex.: frágil, ligar ao chegar."),
+  descricao: z.string().optional().describe("O que está sendo enviado, se o cliente disser."),
+};
+
+export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
+  name: "crm_entregas_rascunhar",
+  description:
+    "Monta ou atualiza o pedido de entrega desta conversa com o que o cliente já disse. Use " +
+    "assim que ele pedir uma entrega, mesmo com dados faltando: a resposta diz o que falta, e " +
+    "aí você faz UMA pergunta fechada sobre o primeiro item. Não invente endereço, responsável " +
+    "nem veículo — o veículo é sempre moto. Depois de montar, chame `crm_entregas_cotar`.",
+  inputSchema: rascunharShape,
+  category: "write",
+  // `ai_operator`, não `agent`: a cerca de `capacidade-alcancavel-pelo-agente`
+  // exige o piso para toda escrita que não tenha rota HTTP equivalente de
+  // atendente — e `/api/v1/entregas/` não existe. O papel vive só no token
+  // efêmero do agente e nunca em `user_organizations`, então nenhuma PESSOA o
+  // ganha por isto; o que muda é o agente alcançar, deliberadamente.
+  requiresRole: "ai_operator",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const base = await contexto(ctx, "entregas_rascunhar_falhou");
+    if (!base.ok) return NAO_AUTORIZADO;
+    const { db, conta, contactId } = base;
+
+    const conversationId = await conversaAbertaDoContato(db, ctx.organizationId, contactId);
+    if (!conversationId) {
+      return { permitido: false, motivo: "sem_conversa_aberta", mensagem: "não há conversa aberta com este contato." };
+    }
+
+    const { limites, erro } = lerLimites(conta.limits);
+    if (erro) {
+      return {
+        permitido: false,
+        motivo: "conta_mal_configurada",
+        mensagem: `a conta do cliente está com configuração inválida (${erro}). Transfira para a Central.`,
+      };
+    }
+
+    const nome = await nomeDoContato(db, ctx.organizationId, contactId);
+    const { payload, faltando } = montar(input as PedidoDoCliente, limites, nome);
+    const canonico = canonicalizarPayload(payload);
+    const hash = payloadHash(payload);
+
+    const emMontagem = await comModulo("entregas_rascunhar_falhou", () =>
+      solicitacaoEmMontagem(db, ctx.organizationId, conversationId),
+    );
+
+    // Já havia um em montagem: o cliente corrigiu algo. Regravar derruba a
+    // cotação e o token de confirmação (SPEC-02 §3) — um SIM antigo não vale
+    // para um pedido que mudou (I-1).
+    const linha = emMontagem
+      ? await regravarPayload(db, emMontagem.id, ctx.organizationId, emMontagem.revision, canonico, hash)
+      : await comModulo("entregas_rascunhar_falhou", () =>
+          criarRascunho(db, {
+            organizationId: ctx.organizationId,
+            accountId: conta.accountId,
+            conversationId,
+            contactId,
+            payload,
+          }).then((r) => ({ ...r, payload: canonico, payloadHash: hash, quote: null, confirmExpiresAt: null, refCode: r.ref_code })),
+        );
+
+    if (!linha) {
+      return { permitido: false, motivo: "mudou_enquanto_montava", mensagem: "o pedido mudou enquanto eu montava; refaça o resumo." };
+    }
+
+    return {
+      pedido: linha.seq,
+      ref_code: linha.refCode,
+      veiculo: VEICULO_DO_PILOTO,
+      payload: canonico,
+      falta: faltando,
+      pronto_para_cotar: faltando.length === 0,
+      cotacao_derrubada: Boolean(emMontagem?.quote),
+    };
+  },
+};
+
+/* ── cotar ─────────────────────────────────────────────────────────────────── */
+
+const cotarShape = {};
+
+export const crmEntregasCotar: McpToolDefinition<typeof cotarShape> = {
+  name: "crm_entregas_cotar",
+  description:
+    "Pergunta o valor oficial da entrega desta conversa ao sistema da transportadora. Não " +
+    "recebe endereço: usa o que já está no pedido montado. NUNCA diga um valor que não tenha " +
+    "vindo daqui, e nunca estime. Se a resposta disser que o endereço não foi localizado, peça " +
+    "o endereço completo de novo em vez de cotar outra coisa.",
+  inputSchema: cotarShape,
+  category: "write",
+  // Mesmo piso de `rascunhar`, e pela mesma cerca.
+  requiresRole: "ai_operator",
+  requiresScope: "mcp:write",
+  handler: async (_input, ctx) => {
+    const base = await contexto(ctx, "entregas_cotar_falhou");
+    if (!base.ok) return NAO_AUTORIZADO;
+    const { db, conta, contactId } = base;
+
+    const conversationId = await conversaAbertaDoContato(db, ctx.organizationId, contactId);
+    const emMontagem = conversationId
+      ? await comModulo("entregas_cotar_falhou", () =>
+          solicitacaoEmMontagem(db, ctx.organizationId, conversationId),
+        )
+      : null;
+    if (!emMontagem) {
+      return { permitido: false, motivo: "sem_pedido", mensagem: "não há pedido montado nesta conversa — use `crm_entregas_rascunhar` antes." };
+    }
+
+    const { limites } = lerLimites(conta.limits);
+    const coleta = String(emMontagem.payload.endereco_coleta ?? "");
+    const entrega = String(emMontagem.payload.endereco_entrega ?? "");
+    const { faltando } = montar(
+      { endereco_coleta: coleta, endereco_entrega: entrega, responsavel_coleta: String(emMontagem.payload.responsavel_coleta ?? ""), responsavel_entrega: String(emMontagem.payload.responsavel_entrega ?? "") },
+      limites,
+    );
+    if (faltando.length > 0) {
+      return { permitido: false, motivo: "pedido_incompleto", falta: faltando, mensagem: "ainda falta dado para cotar — pergunte um por vez." };
+    }
+
+    const resposta = await chamar(db, {
+      organizationId: ctx.organizationId,
+      accountId: conta.accountId,
+      operacao: "consultar_valores",
+      dados: {
+        endereco_coleta: enderecoParaApi(coleta),
+        endereco_entrega: enderecoParaApi(entrega),
+      },
+      requestId: emMontagem.id,
+    });
+
+    if (resposta.desfecho !== "ok") {
+      return { permitido: false, motivo: "cotacao_indisponivel", mensagem: "não consegui consultar o valor agora. Avise o cliente e transfira para a Central." };
+    }
+
+    const veredito = lerConsultarValores(resposta.corpo);
+    if (veredito.tipo !== "ok") {
+      // `km` zero chega aqui: a API responde OK para endereço que não existe
+      // (referência §7.4), e o Gateway recusa. Vira pergunta, nunca preço.
+      const enderecoNaoLocalizado = veredito.tipo === "nao_entendido" && veredito.motivo.includes("km zero");
+      return {
+        permitido: false,
+        motivo: enderecoNaoLocalizado ? "endereco_nao_localizado" : "cotacao_indisponivel",
+        mensagem: enderecoNaoLocalizado
+          ? "o sistema não localizou esse endereço. Peça rua, número e bairro de novo — não cote sem isso."
+          : "não consegui consultar o valor agora. Avise o cliente e transfira para a Central.",
+      };
+    }
+
+    const item = itemDoVeiculo(veredito.dados, VEICULO_DO_PILOTO);
+    if (!item) {
+      return { permitido: false, motivo: "veiculo_sem_preco", mensagem: "a cotação não trouxe preço de moto. Transfira para a Central." };
+    }
+
+    const cotadoEm = new Date().toISOString();
+    await gravarCotacao(db, emMontagem.id, ctx.organizationId, {
+      valor_centavos: item.valorCentavos,
+      km: veredito.dados.km,
+      veiculo: VEICULO_DO_PILOTO,
+      cotado_em: cotadoEm,
+    });
+
+    const teto = tetoEmCentavos(limites);
+    const acimaDoTeto = teto !== null && item.valorCentavos > teto;
+
+    return {
+      pedido: emMontagem.seq,
+      valor_centavos: item.valorCentavos,
+      km: veredito.dados.km,
+      cotado_em: cotadoEm,
+      acima_do_teto: acimaDoTeto,
+      // Acima do teto NÃO se pede confirmação: informa e transfere (SPEC-01 M10).
+      proximo_passo: acimaDoTeto ? "transferir_para_aprovacao" : "pedir_confirmacao",
+    };
+  },
+};
+
+/* ── consultar ─────────────────────────────────────────────────────────────── */
+
+const consultarShape = {
+  pedido: z
+    .string()
+    .optional()
+    .describe(
+      "O número do pedido (ex.: 7), o código SOC-0007 ou o código da transportadora. Vazio " +
+        "lista as mais recentes da conta.",
+    ),
+};
+
+export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
+  name: "crm_entregas_consultar",
+  description:
+    "Mostra as entregas da conta deste cliente. Use quando ele perguntar 'status do 7', 'minhas " +
+    "entregas' ou citar um código. O andamento NÃO é traduzido: diga que a Central confirma o " +
+    "status e não prometa prazo, posição do motoboy nem previsão de chegada.",
+  inputSchema: consultarShape,
+  category: "read",
+  requiresRole: "agent",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    const base = await contexto(ctx, "entregas_consultar_falhou");
+    if (!base.ok) return NAO_AUTORIZADO;
+    const { db, conta } = base;
+
+    return comModulo("entregas_consultar_falhou", async () => {
+      if (!input.pedido || input.pedido.trim() === "") {
+        const lista = await entregasDaConta(db, ctx.organizationId, conta.accountId, LIMITE_DA_LISTA);
+        return {
+          entregas: lista.map((e) => ({ pedido: e.seq, ref_code: e.refCode, codigo: e.cod, criada_em: e.criadaEm })),
+          observacao: "o andamento de cada uma é confirmado pela Central.",
+        };
+      }
+
+      const achada = await entregaDaConta(db, ctx.organizationId, conta.accountId, input.pedido);
+      // Código de outra conta e código inexistente respondem IGUAL (I-4): um
+      // código não vira oráculo de existência para quem não é dono dele.
+      if (!achada) {
+        return {
+          encontrada: false,
+          mensagem: "não achei esse pedido na conta deste cliente. Confirme o número com ele.",
+        };
+      }
+      return {
+        encontrada: true,
+        pedido: achada.seq,
+        ref_code: achada.refCode,
+        codigo: achada.cod,
+        criada_em: achada.criadaEm,
+        observacao: "o andamento é confirmado pela Central — não prometa prazo nem posição.",
+      };
+    });
+  },
+};

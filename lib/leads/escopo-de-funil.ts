@@ -156,6 +156,13 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   crm_create_webhook_source: "sem_funil",
   crm_set_webhook_source_active: "sem_funil",
   crm_set_automation_rule_active: "sem_funil",
+  // ---- entregas (ADR-0005): escrevem em `delivery_requests`, não no funil ----
+  // O módulo mantém o próprio estado por solicitação e NÃO toca `crm_leads`
+  // (SPEC-02 §1). `sem_funil` declarado, e não ausente, é a diferença entre
+  // "não se aplica" e "ninguém decidiu" — a segunda é recusada pela regra de
+  // vacuidade logo acima.
+  crm_entregas_rascunhar: "sem_funil",
+  crm_entregas_cotar: "sem_funil",
 };
 
 /**

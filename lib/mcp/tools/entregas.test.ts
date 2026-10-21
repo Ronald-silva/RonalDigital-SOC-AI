@@ -1,0 +1,305 @@
+/**
+ * As tools de entregas — T-42, T-45, T-51 e T-54 (SPEC-04 §7).
+ *
+ * ─── O que este arquivo prova de verdade, e o que não ───────────────────────
+ *
+ * Os casos de ASSINATURA (T-42) são análise estática do `inputSchema`: fortes,
+ * porque o que eles medem é o próprio contrato da tool, não um substituto dele.
+ *
+ * Os casos de HANDLER usam um banco de mentira. Pela lição paga em
+ * `lib/entregas/autorizacao.test.ts`, o fake aqui **não implementa nenhuma
+ * regra sob teste**: ele devolve linhas, e quem decide segue sendo o código. O
+ * isolamento por organização e por conta é provado contra Postgres em
+ * `tests/invariants/entregas-autorizacao.test.ts`.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const consultas: Array<{ texto: string; valores: unknown[] }> = [];
+let linhasPorConsulta: (texto: string) => Array<Record<string, unknown>> = () => [];
+
+vi.mock("@/lib/agent-engine/db/request-pool", () => ({
+  getRequestPool: () => ({
+    async query(texto: string, valores: unknown[] = []) {
+      consultas.push({ texto, valores });
+      return { rows: linhasPorConsulta(texto) };
+    },
+  }),
+}));
+
+const chamarFake = vi.fn();
+vi.mock("@/lib/entregas/gateway/transporte", () => ({
+  chamar: (...args: unknown[]) => chamarFake(...args),
+  TIMEOUT_MS: 15000,
+}));
+
+import { TOOLS_ENTREGAS } from "./catalogo/entregas";
+import { crmEntregasConsultar, crmEntregasCotar, crmEntregasRascunhar } from "./entregas";
+import type { McpContext } from "../types";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const CONTATO = "33333333-3333-4333-8333-333333333333";
+const CONTA = "44444444-4444-4444-8444-444444444444";
+
+const ctx = (contato: string | undefined = CONTATO) =>
+  ({ organizationId: ORG, contatoDoTurno: contato, supabase: {} }) as unknown as McpContext;
+
+/** Linhas de um banco que NÃO decide nada: só devolve o que foi semeado. */
+function bancoComConta(opcoes: { emMontagem?: Record<string, unknown> | null; entrega?: Record<string, unknown> | null } = {}) {
+  linhasPorConsulta = (texto) => {
+    if (texto.includes("delivery_account_contacts")) {
+      return [{ account_id: CONTA, label: "Farmácia", base_url: "https://x.test", mode: "observacao", limits: { retirada_padrao: "RUA A, 100, ALDEOTA" } }];
+    }
+    if (texto.includes("from public.conversations")) return [{ id: "conv-1" }];
+    if (texto.includes("from public.contacts")) return [{ nome: "Ana" }];
+    if (texto.includes("state in") && texto.includes("limit 1")) {
+      return opcoes.emMontagem ? [opcoes.emMontagem] : [];
+    }
+    if (texto.includes("ref_code = $3")) return opcoes.entrega ? [opcoes.entrega] : [];
+    return [];
+  };
+}
+
+const EM_MONTAGEM = {
+  id: "req-1",
+  seq: 7,
+  ref_code: "SOC-0007",
+  state: "RASCUNHO",
+  revision: 0,
+  payload: {
+    endereco_coleta: "RUA A, 100, ALDEOTA",
+    endereco_entrega: "RUA B, 200, MEIRELES",
+    responsavel_coleta: "Ana",
+    responsavel_entrega: "João",
+  },
+  payload_hash: "h",
+  quote: null,
+  confirm_expires_at: null,
+};
+
+beforeEach(() => {
+  consultas.length = 0;
+  chamarFake.mockReset();
+  linhasPorConsulta = () => [];
+});
+
+describe("⭐ T-42: a assinatura é a barreira (SPEC-04 §2, invariante I-4)", () => {
+  const todas = [crmEntregasRascunhar, crmEntregasCotar, crmEntregasConsultar];
+
+  it("⭐ nenhuma tool aceita organização, conta, contato ou credencial", () => {
+    // Uma tool que aceitasse `contact_id` deixaria o modelo pedir entrega pela
+    // conta de outro cliente da transportadora — e cobrar outra empresa.
+    const proibidos = [
+      "organization_id",
+      "organizationId",
+      "account_id",
+      "accountId",
+      "contact_id",
+      "contactId",
+      "empresaid",
+      "clienteid",
+      "empresa_key",
+      "cliente_key",
+      "base_url",
+      "valor",
+      "valor_centavos",
+      "state",
+      "estado",
+    ];
+    for (const tool of todas) {
+      for (const campo of Object.keys(tool.inputSchema)) {
+        expect(proibidos, `${tool.name} aceita "${campo}"`).not.toContain(campo);
+      }
+    }
+  });
+
+  it("cotar não aceita endereço: cotar um e criar outro seria possível", () => {
+    expect(Object.keys(crmEntregasCotar.inputSchema)).toEqual([]);
+  });
+
+  it("rascunhar não aceita veículo — o piloto é moto, fixo em código", () => {
+    expect(Object.keys(crmEntregasRascunhar.inputSchema)).not.toContain("veiculo");
+  });
+
+  it("⭐ quem ESCREVE exige `ai_operator`; só a leitura basta com `agent`", () => {
+    // Piso cobrado por `tests/unit/capacidade-alcancavel-pelo-agente.test.ts`
+    // para toda escrita sem rota HTTP equivalente de atendente — e
+    // `/api/v1/entregas/` não existe. `ai_operator` vive só no token efêmero do
+    // agente e nunca em `user_organizations`: nenhuma PESSOA o ganha por isto.
+    expect(crmEntregasRascunhar.requiresRole).toBe("ai_operator");
+    expect(crmEntregasCotar.requiresRole).toBe("ai_operator");
+    expect(crmEntregasConsultar.requiresRole).toBe("agent");
+
+    expect(crmEntregasConsultar.requiresScope).toBe("mcp:read");
+    expect(crmEntregasRascunhar.requiresScope).toBe("mcp:write");
+    expect(crmEntregasCotar.requiresScope).toBe("mcp:write");
+  });
+});
+
+describe("⭐ a capacidade some com o módulo desligado (SPEC-04 §4)", () => {
+  it("toda entrada do catálogo declara modulo: entregas", () => {
+    expect(TOOLS_ENTREGAS).toHaveLength(3);
+    for (const t of TOOLS_ENTREGAS) expect(t.modulo, t.name).toBe("entregas");
+  });
+
+  it("nenhuma entra no pacote `vender` — a folga do teto é de quem vende", () => {
+    for (const t of TOOLS_ENTREGAS) expect(t.pacotes).toEqual(["atender"]);
+  });
+});
+
+describe("sem contato do turno, ninguém pede entrega", () => {
+  it("⭐ fora de uma conversa a resposta é a de número não cadastrado", async () => {
+    // Identificar o cliente "pelo argumento" é o que I-4 proíbe: sem conversa,
+    // não há cliente identificado.
+    for (const tool of [crmEntregasRascunhar, crmEntregasCotar, crmEntregasConsultar]) {
+      const r = (await tool.handler({} as never, ctx(undefined))) as { permitido?: boolean; motivo?: string };
+      expect(r.permitido, tool.name).toBe(false);
+      expect(r.motivo).toBe("nao_autorizado");
+    }
+  });
+
+  it("contato sem vínculo recebe a MESMA resposta de quem não tem conversa", async () => {
+    linhasPorConsulta = () => []; // nenhuma linha de vínculo
+    const r = (await crmEntregasConsultar.handler({} as never, ctx())) as { motivo?: string };
+    expect(r.motivo).toBe("nao_autorizado");
+  });
+});
+
+describe("rascunhar (SPEC-04 §5.1)", () => {
+  it("⭐ T-43: o que falta volta como lista, e não como erro", async () => {
+    bancoComConta();
+    const r = (await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua B, 200", responsavel_entrega: "João" } as never,
+      ctx(),
+    )) as { falta?: string[]; pronto_para_cotar?: boolean };
+
+    // "Rua B, 200" não tem bairro: entra em `falta` em vez de virar cotação de
+    // km zero (a API responde OK para endereço inexistente).
+    expect(r.falta).toContain("endereco_entrega");
+    expect(r.pronto_para_cotar).toBe(false);
+  });
+
+  it("o padrão da conta e o nome do contato calam duas perguntas", async () => {
+    bancoComConta();
+    const r = (await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua B, 200, Meireles", responsavel_entrega: "João" } as never,
+      ctx(),
+    )) as { falta?: string[] };
+
+    expect(r.falta).toEqual([]);
+  });
+});
+
+describe("cotar (SPEC-04 §5.2)", () => {
+  it("⭐ T-45: km zero NÃO vira preço — vira pedido de endereço", async () => {
+    bancoComConta({ emMontagem: EM_MONTAGEM });
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      // O corpo MEDIDO para endereço inexistente (referência §7.4).
+      corpo: '{"dados":{"km":"0","itens":[{"tipo":"moto","valor":"1.00","retorno":0}]},"cod":1,"msg":["OK"]}',
+      httpStatus: 200,
+      duracaoMs: 10,
+      tentativas: 1,
+    });
+
+    const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.motivo).toBe("endereco_nao_localizado");
+    expect(r).not.toHaveProperty("valor_centavos");
+  });
+
+  it("cotação boa devolve centavos e o próximo passo", async () => {
+    bancoComConta({ emMontagem: EM_MONTAGEM });
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: '{"dados":{"km":"2.14","itens":[{"tipo":"moto","valor":"12.50","retorno":0}]},"cod":1,"msg":["OK"]}',
+      httpStatus: 200,
+      duracaoMs: 10,
+      tentativas: 1,
+    });
+
+    const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.valor_centavos).toBe(1250);
+    expect(r.proximo_passo).toBe("pedir_confirmacao");
+  });
+
+  it("⭐ T-46: acima do teto da conta NÃO pede confirmação", async () => {
+    linhasPorConsulta = (texto) => {
+      if (texto.includes("delivery_account_contacts")) {
+        return [{ account_id: CONTA, label: "x", base_url: "https://x.test", mode: "real", limits: { valor_maximo_centavos: 1000 } }];
+      }
+      if (texto.includes("from public.conversations")) return [{ id: "conv-1" }];
+      if (texto.includes("from public.contacts")) return [{ nome: "Ana" }];
+      if (texto.includes("state in") && texto.includes("limit 1")) return [EM_MONTAGEM];
+      return [];
+    };
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: '{"dados":{"km":"2.14","itens":[{"tipo":"moto","valor":"12.50","retorno":0}]},"cod":1,"msg":["OK"]}',
+      httpStatus: 200,
+      duracaoMs: 10,
+      tentativas: 1,
+    });
+
+    const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.acima_do_teto).toBe(true);
+    expect(r.proximo_passo).toBe("transferir_para_aprovacao");
+  });
+
+  it("falha da API não vira preço nenhum", async () => {
+    bancoComConta({ emMontagem: EM_MONTAGEM });
+    chamarFake.mockResolvedValue({ desfecho: "timeout", corpo: "", httpStatus: null, duracaoMs: 15000, tentativas: 2 });
+
+    const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.motivo).toBe("cotacao_indisponivel");
+    expect(r).not.toHaveProperty("valor_centavos");
+  });
+});
+
+describe("consultar (SPEC-04 §5.5)", () => {
+  it("⭐ T-51: código que não é da conta responde IGUAL a código inexistente", async () => {
+    // O banco de mentira devolve vazio nos dois casos porque a CONSULTA filtra
+    // por conta — e é a consulta que está sob teste em `tests/invariants`.
+    // Aqui o que se mede é a RESPOSTA: ela não pode distinguir os dois.
+    bancoComConta({ entrega: null });
+
+    const alheio = (await crmEntregasConsultar.handler({ pedido: "SOC-9999" } as never, ctx())) as Record<string, unknown>;
+    const inexistente = (await crmEntregasConsultar.handler({ pedido: "SOC-0001" } as never, ctx())) as Record<string, unknown>;
+
+    expect(alheio).toEqual(inexistente);
+    expect(alheio.encontrada).toBe(false);
+    expect(JSON.stringify(alheio)).not.toContain("outra conta");
+  });
+
+  it("⭐ T-52: a resposta nunca traz status traduzido", async () => {
+    bancoComConta({
+      entrega: { seq: 7, ref_code: "SOC-0007", state: "CRIADO", tem_entrega_cod: "1253243", created_at: "2026-10-21T00:00:00Z" },
+    });
+
+    const r = (await crmEntregasConsultar.handler({ pedido: "7" } as never, ctx())) as Record<string, unknown>;
+
+    expect(r.encontrada).toBe(true);
+    expect(r.codigo).toBe("1253243");
+    // Nenhum campo de status sai para o cliente (I-5): a Central confirma.
+    expect(r).not.toHaveProperty("status");
+    expect(String(r.observacao)).toContain("Central");
+  });
+});
+
+describe("⭐ T-54: módulo não instalado LANÇA com a causa", () => {
+  it("tabela inexistente não vira 'não há entregas'", async () => {
+    linhasPorConsulta = () => {
+      const erro = new Error('relation "public.delivery_account_contacts" does not exist') as Error & { code: string };
+      erro.code = "42P01";
+      throw erro;
+    };
+
+    // Vazio em silêncio seria lido pelo modelo como "este cliente não tem
+    // entregas", e ele diria isso a alguém que tem.
+    await expect(crmEntregasConsultar.handler({} as never, ctx())).rejects.toThrow(
+      /módulo de entregas não está instalado/,
+    );
+  });
+});

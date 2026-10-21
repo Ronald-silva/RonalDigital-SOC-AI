@@ -51,6 +51,11 @@ import {
   crmSaveOrgMemory,
 } from "./evolucao";
 import { crmListContactOrders, crmSearchProducts } from "./comercio";
+import {
+  crmEntregasConsultar,
+  crmEntregasCotar,
+  crmEntregasRascunhar,
+} from "./entregas";
 import { crmGetHonorariosContrato, crmListHonorariosParcelas } from "./honorarios";
 import { crmDescribeExternalData, crmQueryExternalData } from "./dados-externos";
 import { crmListPrivacyRequests } from "./privacidade";
@@ -123,6 +128,9 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmSearchProducts,
   crmGetHonorariosContrato,
   crmListHonorariosParcelas,
+  crmEntregasRascunhar,
+  crmEntregasCotar,
+  crmEntregasConsultar,
   crmPrepararProposta,
   crmDescribeExternalData,
   crmQueryExternalData,

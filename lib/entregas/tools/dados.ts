@@ -1,0 +1,213 @@
+/**
+ * As consultas que as tools precisam (SPEC-04).
+ *
+ * SQL cru, pelo pool — mesmo caminho de `lib/mcp/tools/escalacao.ts`, que já
+ * importa `getRequestPool`. `SUPABASE_DB_URL` é `required()` em `lib/env.ts`,
+ * então toda instalação o tem.
+ *
+ * **`organization_id` em TODO WHERE.** O pool fala como dono do banco e ignora
+ * a RLS: aqui a organização é filtro explícito, vindo do contexto do turno e
+ * nunca de argumento de tool.
+ */
+import type { ConsultaDeEntregas, EstadoDeEntrega } from "../estados";
+import { ESTADOS_EM_MONTAGEM } from "../estados";
+
+const EM_MONTAGEM = ESTADOS_EM_MONTAGEM.map((e) => `'${e}'`).join(",");
+
+/**
+ * A conversa aberta deste contato.
+ *
+ * O `McpContext` entrega o CONTATO do turno, não a conversa \[Aud\], e o
+ * módulo guarda o rascunho por conversa (índice parcial da SPEC-02). A mais
+ * recente aberta é a que o cliente está usando agora; sem nenhuma aberta, não
+ * há onde montar — e isso é um caminho de recusa, não um erro.
+ */
+const SQL_CONVERSA = `select id::text as id
+  from public.conversations
+ where organization_id = $1 and contact_id = $2 and status = 'open'
+ order by updated_at desc nulls last, created_at desc
+ limit 1`;
+
+export async function conversaAbertaDoContato(
+  db: ConsultaDeEntregas,
+  organizationId: string,
+  contactId: string,
+): Promise<string | null> {
+  const { rows } = await db.query(SQL_CONVERSA, [organizationId, contactId]);
+  return rows[0] ? String(rows[0].id) : null;
+}
+
+const SQL_NOME = `select coalesce(nullif(trim(display_name), ''), nullif(trim(name), '')) as nome
+  from public.contacts where organization_id = $1 and id = $2`;
+
+export async function nomeDoContato(
+  db: ConsultaDeEntregas,
+  organizationId: string,
+  contactId: string,
+): Promise<string | null> {
+  const { rows } = await db.query(SQL_NOME, [organizationId, contactId]);
+  const nome = rows[0]?.nome;
+  return typeof nome === "string" && nome.trim() !== "" ? nome.trim() : null;
+}
+
+export interface SolicitacaoEmMontagem {
+  readonly id: string;
+  readonly seq: number;
+  readonly refCode: string;
+  readonly state: EstadoDeEntrega;
+  readonly revision: number;
+  readonly payload: Record<string, unknown>;
+  readonly payloadHash: string;
+  readonly quote: Record<string, unknown> | null;
+  readonly confirmExpiresAt: string | null;
+}
+
+/** Uma por conversa — o índice parcial do banco garante (SPEC-02 §2). */
+const SQL_EM_MONTAGEM = `select id::text, seq, ref_code, state, revision, payload, payload_hash,
+       quote, confirm_expires_at
+  from public.delivery_requests
+ where organization_id = $1 and conversation_id = $2 and state in (${EM_MONTAGEM})
+ limit 1`;
+
+function paraSolicitacao(linha: Record<string, unknown>): SolicitacaoEmMontagem {
+  return {
+    id: String(linha.id),
+    seq: Number(linha.seq),
+    refCode: String(linha.ref_code),
+    state: linha.state as EstadoDeEntrega,
+    revision: Number(linha.revision),
+    payload: (linha.payload ?? {}) as Record<string, unknown>,
+    payloadHash: String(linha.payload_hash ?? ""),
+    quote: (linha.quote ?? null) as Record<string, unknown> | null,
+    confirmExpiresAt: linha.confirm_expires_at ? String(linha.confirm_expires_at) : null,
+  };
+}
+
+export async function solicitacaoEmMontagem(
+  db: ConsultaDeEntregas,
+  organizationId: string,
+  conversationId: string,
+): Promise<SolicitacaoEmMontagem | null> {
+  const { rows } = await db.query(SQL_EM_MONTAGEM, [organizationId, conversationId]);
+  return rows[0] ? paraSolicitacao(rows[0]) : null;
+}
+
+/**
+ * Troca o payload de um rascunho que já existe.
+ *
+ * `revision` entra no WHERE pelo mesmo motivo da transição: duas mensagens do
+ * cliente em rajada podem chegar juntas, e a segunda não pode escrever por cima
+ * de um estado que ela não viu. Zero linha devolvida é "alguém mudou antes".
+ */
+const SQL_REGRAVAR = `update public.delivery_requests
+   set payload = $1::jsonb, payload_hash = $2, quote = null,
+       confirm_requested_at = null, confirm_expires_at = null,
+       revision = revision + 1, updated_at = now()
+ where id = $3 and organization_id = $4 and revision = $5
+   and state in (${EM_MONTAGEM})
+returning id::text, seq, ref_code, state, revision, payload, payload_hash, quote, confirm_expires_at`;
+
+export async function regravarPayload(
+  db: ConsultaDeEntregas,
+  id: string,
+  organizationId: string,
+  revisaoEsperada: number,
+  payloadCanonico: Record<string, string>,
+  hash: string,
+): Promise<SolicitacaoEmMontagem | null> {
+  const { rows } = await db.query(SQL_REGRAVAR, [
+    JSON.stringify(payloadCanonico),
+    hash,
+    id,
+    organizationId,
+    revisaoEsperada,
+  ]);
+  return rows[0] ? paraSolicitacao(rows[0]) : null;
+}
+
+/**
+ * Grava a cotação. Não mexe em `state`: quem transiciona é `transicionar`, com
+ * a tabela da SPEC-02 §3 — dois lugares mudando estado seria o começo de um
+ * estado que ninguém consegue explicar.
+ */
+const SQL_GRAVAR_COTACAO = `update public.delivery_requests
+   set quote = $1::jsonb, updated_at = now()
+ where id = $2 and organization_id = $3`;
+
+export async function gravarCotacao(
+  db: ConsultaDeEntregas,
+  id: string,
+  organizationId: string,
+  cotacao: Record<string, unknown>,
+): Promise<void> {
+  await db.query(SQL_GRAVAR_COTACAO, [JSON.stringify(cotacao), id, organizationId]);
+}
+
+export interface EntregaDaConta {
+  readonly seq: number;
+  readonly refCode: string;
+  readonly state: EstadoDeEntrega;
+  readonly cod: string | null;
+  readonly criadaEm: string;
+}
+
+/**
+ * As entregas da CONTA, nunca do contato (I-4).
+ *
+ * Por conta, e não por contato, porque dois funcionários da mesma empresa
+ * precisam enxergar o mesmo pedido — é a mesma razão pela qual a duplicata
+ * semântica procura por conta (SPEC-02 §4).
+ */
+const SQL_ENTREGAS = `select seq, ref_code, state, tem_entrega_cod, created_at
+  from public.delivery_requests
+ where organization_id = $1 and account_id = $2
+ order by created_at desc
+ limit $3`;
+
+export async function entregasDaConta(
+  db: ConsultaDeEntregas,
+  organizationId: string,
+  accountId: string,
+  limite: number,
+): Promise<EntregaDaConta[]> {
+  const { rows } = await db.query(SQL_ENTREGAS, [organizationId, accountId, limite]);
+  return rows.map((l) => ({
+    seq: Number(l.seq),
+    refCode: String(l.ref_code),
+    state: l.state as EstadoDeEntrega,
+    cod: l.tem_entrega_cod ? String(l.tem_entrega_cod) : null,
+    criadaEm: String(l.created_at),
+  }));
+}
+
+/**
+ * Uma entrega da conta, pelo número do pedido OU pelo código do TEM ENTREGA.
+ *
+ * **A conta entra no WHERE**, e é isso que faz código de outra conta responder
+ * igual a código inexistente (I-4): a consulta não acha, e "não achei" é a
+ * mesma frase nos dois casos — um código não vira oráculo de existência.
+ */
+const SQL_UMA_ENTREGA = `select seq, ref_code, state, tem_entrega_cod, created_at
+  from public.delivery_requests
+ where organization_id = $1 and account_id = $2
+   and (ref_code = $3 or tem_entrega_cod = $3 or seq::text = $3)
+ order by created_at desc
+ limit 1`;
+
+export async function entregaDaConta(
+  db: ConsultaDeEntregas,
+  organizationId: string,
+  accountId: string,
+  procurado: string,
+): Promise<EntregaDaConta | null> {
+  const { rows } = await db.query(SQL_UMA_ENTREGA, [organizationId, accountId, procurado.trim()]);
+  const l = rows[0];
+  if (!l) return null;
+  return {
+    seq: Number(l.seq),
+    refCode: String(l.ref_code),
+    state: l.state as EstadoDeEntrega,
+    cod: l.tem_entrega_cod ? String(l.tem_entrega_cod) : null,
+    criadaEm: String(l.created_at),
+  };
+}

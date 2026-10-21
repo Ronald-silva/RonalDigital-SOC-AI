@@ -98,6 +98,19 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
 
   // ---- sem registro de cliente ----
   crm_save_org_memory: {},
+
+  // ---- entregas (ADR-0005): nenhum identificador no argumento ----
+  //
+  // Vazio porque não há o que escopar: estas tools não recebem `contact_id`,
+  // `conversation_id` nem id nenhum — a conta sai do CONTATO DO TURNO, dentro
+  // do handler (SPEC-04 §2). Não é omissão; é a consequência de a barreira
+  // estar na ASSINATURA, antes de qualquer verificação de dono.
+  //
+  // `{}` declarado, e não ausente: a cerca de `escrita-do-turno-escopo` recusa
+  // escrita sem entrada, e é isso que impede uma tool futura do módulo de
+  // ganhar um `_id` no argumento sem ninguém decidir de quem ele é.
+  crm_entregas_rascunhar: {},
+  crm_entregas_cotar: {},
 };
 
 export type VereditoDaEscrita =
