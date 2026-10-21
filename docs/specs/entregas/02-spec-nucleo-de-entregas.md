@@ -120,6 +120,6 @@ Escritos antes da implementação. Os de banco rodam em `pnpm test:db` (Postgres
 | \[Hip\] Janela de 30 min da duplicata semântica | Dados da observação (Estágio 5) |
 | \[NC\] Retenção e anonimização de `payload`: nomes e endereços são dados pessoais (LGPD) | Rotina de retenção do SOC IA \[Aud\]; prazo a definir com o Sr. Raimundo |
 | \[NC\] Como o código criado pela Central chega a `tem_entrega_cod` | SPEC-05 |
-| \[NC\] Formato validado de `limits` | SPEC-04, com Zod |
-| \[NC\] Entrada do módulo em `CATALOGO_DE_MODULOS` (hoje nenhuma instalação ganha as tabelas) | SPEC-04 |
+| ~~\[NC\] Formato validado de `limits`~~ | **Fechado** — [SPEC-04](04-spec-tools-autorizacao-e-capacidade.md) §6 |
+| ~~\[NC\] Entrada do módulo em `CATALOGO_DE_MODULOS`~~ | **Fechado em 21/10/2026** — o módulo está no catálogo, foi instalado em `/admin/modulos` na instalação local e as quatro tabelas nasceram ali |
 | \[Hip\] Um par de chaves por conta. Se a Unionsystem disser que o `clienteid` é único, as contas da mesma organização repetem o valor | Unionsystem, pergunta 1 |

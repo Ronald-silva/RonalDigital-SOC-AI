@@ -173,20 +173,33 @@ formatos diferem por construção (referência §4).
 
 ### `consultar_valores`
 
-**Não há esquema para validar, porque não há retorno documentado** (referência §5).
-Até isso fechar, o Gateway:
+**Tem esquema desde 21/10/2026** (referência §7.4). Esta seção dizia o contrário
+— "não há esquema, `cotar` não grava `quote`, o cliente vai à Central" —, e isso
+valeu até a sondagem contra a instância da Jura medir o retorno. A ADR-0006
+previu esta virada e disse o que ela destravaria; aconteceu.
 
-- Faz a chamada e **registra a resposta bruta redigida** em `response_redacted` —
-  é assim que o formato vira \[Obs\] com prova, em vez de boato.
-- **Não devolve valor nenhum** para a camada de cima. `cotar` não grava `quote` e a
-  solicitação não vai para `COTADO`.
-- O caminho do cliente é o que a SPEC-00 §5 já previa: sem preço pela agente,
-  transferência para a Central.
+A cotação é válida quando o corpo é JSON, `msg` contém `"OK"`, **`km > 0`** e há
+ao menos um item com `tipo` e `valor` legíveis. O valor vira centavos sem passar
+por float. `itens` traz um por veículo — é por isso que a operação não recebe
+`veiculo`: ela devolve todos, e o código escolhe.
 
-Quando a primeira resposta real for registrada, o campo do valor, a unidade e o
-separador decimal viram esquema Zod, com um ADR curto e os testes de contrato — e
-`COTADO` passa a existir de verdade. **Nenhuma linha de código adivinha esse formato
-antes disso.**
+**A trava do `km` é a regra mais importante desta spec inteira**, e nasceu de uma
+medição: **endereço que não existe não dá erro**. Dois endereços inventados
+devolveram `HTTP 200`, `msg: ["OK"]` e o mesmo preço, com `km: "0"`. Nada na
+resposta diz "não encontrei". Sem a trava, a agente cotaria um endereço
+inexistente, o cliente diria SIM, e a entrega seria criada para lugar nenhum —
+motoboy deslocado e cobrança emitida. Por isso `km <= 0` é **recusa**.
+
+Dois detalhes que a API impõe e o código absorve: `"utilitatio"` está escrito
+errado lá (aceitamos as duas grafias, para não parar de reconhecer o utilitário
+em silêncio se corrigirem), e o `cod` da cotação vale `1` e **não é código de
+entrega** — no `solicitar` ele é o número da entrega criada.
+
+**O que ainda impede mostrar o valor ao cliente não é mais o formato, é o
+preço.** A conta em uso devolve R$ 1,00 para qualquer distância e qualquer
+veículo; a leitura provável é que seja conta de teste (referência §7.4). Isso é
+**gate de produção**, não de implementação: o código está pronto e correto nos
+dois mundos, e quem decide é a confirmação de que a conta tem preço real.
 
 ## 8. Redação e registro (P-10)
 
