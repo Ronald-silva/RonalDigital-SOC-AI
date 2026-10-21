@@ -163,26 +163,126 @@ export function statusEhNarravel(_statusCru: string | null): false {
 
 /* ── consultar_valores ─────────────────────────────────────────────────────── */
 
+/** Um veículo e o preço dele, como a API devolve (medido — referência §7.4). */
+export interface ItemDeCotacao {
+  /** O texto cru da API: `moto`, `passeio`, `utilitatio`. */
+  readonly tipo: string;
+  /** O código da SPEC (`M`/`U`), ou `null` para tipo fora do piloto. */
+  readonly veiculo: "M" | "U" | null;
+  readonly valorCentavos: number;
+  readonly retorno: number;
+}
+
+export interface CotacaoOk {
+  /** Sempre > 0: `km = 0` é recusado antes de chegar aqui. Ver `lerConsultarValores`. */
+  readonly km: number;
+  readonly itens: readonly ItemDeCotacao[];
+}
+
 /**
- * Não há esquema, porque não há retorno documentado (referência §5) e a sondagem
- * esbarrou na credencial antes de ver um sucesso.
+ * `"1.00"` → `100`, sem passar por float.
  *
- * A função existe assim mesmo, e devolve sempre "sem esquema", por dois motivos:
- * o corpo bruto ainda precisa ser REGISTRADO (é assim que o formato vira [Obs]
- * com prova em vez de boato), e o lugar de ligar o esquema quando ele existir
- * precisa ser óbvio e único.
+ * `parseFloat(x) * 100` erra: `"0.07" * 100` dá `7.000000000000001`. Dinheiro
+ * não tolera isso, e a doutrina do repositório guarda valor em centavos
+ * inteiros justamente para não depender de arredondamento.
  *
- * Enquanto for assim, `cotar` não grava `quote` e a solicitação não chega a
- * `COTADO`: o cliente vai à Central (ADR-0006).
+ * Só o ponto foi observado como separador; a vírgula é aceita por robustez, e
+ * qualquer outra forma é recusada em vez de adivinhada.
  */
-export function lerConsultarValores(corpoBruto: string): Veredito<never> {
+export function valorEmCentavos(bruto: unknown): number | null {
+  const texto = typeof bruto === "number" ? String(bruto) : bruto;
+  if (typeof texto !== "string") return null;
+  const casado = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(texto.trim());
+  if (!casado) return null;
+  return Number(casado[1]) * 100 + Number((casado[2] ?? "").padEnd(2, "0"));
+}
+
+/**
+ * O tipo da API vira o código de veículo da SPEC.
+ *
+ * **`utilitatio` está escrito errado na API** (medido em 21/10/2026, versão
+ * 2.1.39). Aceitamos as duas grafias: se a Unionsystem corrigir o erro, um
+ * código que só conhecesse a grafia errada pararia de reconhecer o utilitário —
+ * e pararia em silêncio, escolhendo outro veículo ou nenhum.
+ *
+ * `passeio` existe na resposta e não é do piloto (SPEC-00 §1): vira `null`, e
+ * fica visível na cotação em vez de ser descartado sem registro.
+ */
+export function veiculoDoTipo(tipo: string): "M" | "U" | null {
+  const limpo = tipo.trim().toLowerCase();
+  if (limpo === "moto") return "M";
+  if (limpo === "utilitario" || limpo === "utilitatio") return "U";
+  return null;
+}
+
+/**
+ * A cotação (medido — referência §7.4).
+ *
+ * ─── A trava do `km` é o ponto deste arquivo ────────────────────────────────
+ *
+ * **Endereço que não existe NÃO dá erro nesta API.** Medido em 21/10/2026: dois
+ * endereços inventados devolveram `HTTP 200`, `msg: ["OK"]`, o mesmo preço — e
+ * `km: "0"`. Nada na resposta diz "não encontrei"; o único sinal é a distância
+ * zerada.
+ *
+ * Sem esta trava, o agente cotaria um endereço inexistente, o cliente diria SIM,
+ * e a entrega seria criada para lugar nenhum — com motoboy deslocado e cobrança
+ * emitida. Por isso `km <= 0` é recusa, e não um aviso.
+ *
+ * `cod` aqui vale `1` e **não é código de entrega** — no `solicitar` ele é o
+ * número da entrega criada. Ler `cod` genericamente nas duas gravaria "1" como
+ * número de entrega, então esta função o ignora por completo.
+ */
+export function lerConsultarValores(corpoBruto: string): Veredito<CotacaoOk> {
   const envelope = lerEnvelope(corpoBruto);
-  if (envelope && !dizOk(envelope)) {
-    const mensagem = primeiraMensagem(envelope);
-    if (mensagem !== null) return { tipo: "erro_declarado", mensagem };
+  if (!envelope) return { tipo: "nao_entendido", motivo: "corpo não é objeto JSON" };
+
+  const mensagem = primeiraMensagem(envelope);
+  if (mensagem === null) return { tipo: "nao_entendido", motivo: "sem msg legível" };
+  if (!dizOk(envelope)) return { tipo: "erro_declarado", mensagem };
+
+  const dados = envelope.dados;
+  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
+    return { tipo: "nao_entendido", motivo: "msg OK sem dados" };
   }
-  return {
-    tipo: "nao_entendido",
-    motivo: "retorno de consultar_valores não documentado — sem esquema para validar",
-  };
+  const bloco = dados as Record<string, unknown>;
+
+  const km = Number(bloco.km);
+  if (!Number.isFinite(km)) return { tipo: "nao_entendido", motivo: "km ilegível" };
+  if (km <= 0) {
+    return {
+      tipo: "nao_entendido",
+      motivo: "km zero — a API não localizou o endereço, e responde OK assim mesmo",
+    };
+  }
+
+  if (!Array.isArray(bloco.itens) || bloco.itens.length === 0) {
+    return { tipo: "nao_entendido", motivo: "cotação sem itens" };
+  }
+
+  const itens: ItemDeCotacao[] = [];
+  for (const cru of bloco.itens) {
+    if (!cru || typeof cru !== "object") {
+      return { tipo: "nao_entendido", motivo: "item de cotação não é objeto" };
+    }
+    const item = cru as Record<string, unknown>;
+    const tipo = typeof item.tipo === "string" ? item.tipo : null;
+    const valorCentavos = valorEmCentavos(item.valor);
+    if (tipo === null || valorCentavos === null) {
+      return { tipo: "nao_entendido", motivo: "item sem tipo ou com valor ilegível" };
+    }
+    itens.push({
+      tipo,
+      veiculo: veiculoDoTipo(tipo),
+      valorCentavos,
+      retorno: Number(item.retorno) || 0,
+    });
+  }
+
+  return { tipo: "ok", dados: { km, itens } };
+}
+
+/** O item do veículo pedido, ou `null` se a cotação não o trouxe. */
+export function itemDoVeiculo(cotacao: CotacaoOk, veiculo: "M" | "U"): ItemDeCotacao | null {
+  return cotacao.itens.find((i) => i.veiculo === veiculo) ?? null;
 }

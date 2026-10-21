@@ -223,6 +223,63 @@ recusadas: elas estão expiradas, rotacionadas ou nunca valeram neste ambiente.
 - se um erro de negócio (saldo, endereço inválido) usa o mesmo envelope do erro de
   chave.
 
+## 7.4 Sondagem da instância da JURA — 21/10/2026
+
+Três chamadas de `consultar_valores`, **somente leitura**, contra
+`https://entregas.juraexpress.app.br` (versão 2.1.39). Nenhum `solicitar`: nada
+foi criado. As credenciais vieram da tela "Chaves para integração" do painel da
+Jura e **não** estão neste repositório (P-10).
+
+**A Jura tem instância PRÓPRIA do TEM ENTREGA.** Não é o `demo.tementrega.com.br`
+nem um servidor único da Unionsystem: cada transportadora roda a sua. Por isso
+as chaves publicadas na documentação nunca iam funcionar — eram de outro
+servidor. `delivery_accounts.base_url` existe por isso.
+
+### O retorno de `consultar_valores`, que a documentação não traz
+
+```json
+{"dados":{"km":"2.1434887952179","itens":[
+   {"tipo":"moto","valor":"1.00","retorno":0},
+   {"tipo":"passeio","valor":"1.00","retorno":0},
+   {"tipo":"utilitatio","valor":"1.00","retorno":0}]},
+ "cod":1,"msg":["OK"]}
+```
+
+| Campo | Forma \[Obs\] | O que decide |
+| --- | --- | --- |
+| `km` | Texto, ponto decimal, precisão cheia | A trava do endereço (abaixo) |
+| `itens` | Um por veículo, **os três sempre** | Fecha o \[NC\] "a cotação não recebe `veiculo`": ela devolve todos, e o código escolhe |
+| `valor` | Texto, ponto decimal, 2 casas | Convertido a centavos sem passar por float |
+| `retorno` | Número, `0` nas três medições | A **cotação** expressa retorno, embora o `solicitar` não tenha campo para ele |
+| `cod` | `1` | **NÃO é código de entrega.** No `solicitar` ele é o número da entrega criada |
+| `tipo` | `moto`, `passeio`, `utilitatio` | **`utilitatio` está escrito errado na API.** O código aceita as duas grafias |
+
+### ⚠️ Endereço inexistente responde OK
+
+Dois endereços inventados devolveram **`HTTP 200`, `msg: ["OK"]`, o mesmo preço**
+— e `km: "0"`. Nada na resposta diz "não encontrei". **A distância zerada é o
+único sinal.**
+
+Sem tratar isso, o agente cotaria um endereço que não existe, o cliente diria
+SIM, e a entrega seria criada para lugar nenhum — motoboy deslocado e cobrança
+emitida. Por isso `km <= 0` é **recusa** no Gateway (SPEC-03 §7), não aviso.
+
+### ⚠️ O preço não varia com a distância
+
+| Trajeto | `km` medido | Valor (moto) |
+| --- | --- | --- |
+| Aldeota → Meireles | 2,14 | R$ 1,00 |
+| Aldeota → Caucaia | 16,58 | R$ 1,00 |
+| Endereços inventados | 0 | R$ 1,00 |
+
+Os três veículos devolvem o mesmo valor em todos os casos. **A tabela de preços
+da instância da Jura não está configurada**, ou está num piso de R$ 1,00.
+
+Isto **não é defeito do nosso código** e não se conserta aqui: o Gateway lê o que
+a API manda. Quem precisa agir é a Jura. Enquanto estiver assim, qualquer valor
+mostrado a um cliente estaria errado — e é por isso que a decisão de ligar o
+preço na conversa depende desta pendência, não só do código.
+
 ## 8. Ambiente de demonstração
 
 `https://demo.tementrega.com.br` — painel com empresa, usuário e senha `demo`,

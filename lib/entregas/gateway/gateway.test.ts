@@ -15,10 +15,12 @@ import { CONTENT_TYPE, hashDoCorpo, montarCorpo, urlDaApi } from "./corpo";
 import { redigirCredencial, redigirParaLog, redigirResposta } from "./redacao";
 import {
   estadoAposSolicitar,
+  itemDoVeiculo,
   lerConsultar,
   lerConsultarValores,
   lerSolicitar,
   statusEhNarravel,
+  valorEmCentavos,
 } from "./respostas";
 
 const CREDENCIAL = {
@@ -170,26 +172,116 @@ describe("veredito de consultar (SPEC-03 §7)", () => {
   });
 });
 
-describe("veredito de consultar_valores (ADR-0006)", () => {
-  it("T-29: NENHUM corpo produz valor — não há esquema enquanto o retorno não for documentado", () => {
-    const corpos = [
-      '{"msg":["OK"],"valor":"25,00"}',
-      '{"msg":["OK"],"dados":{"valor":2500}}',
-      '{"valor":25}',
-      "{}",
-    ];
-    for (const corpo of corpos) {
-      const veredito = lerConsultarValores(corpo);
-      expect(veredito.tipo, corpo).toBe("nao_entendido");
-      expect(veredito).not.toHaveProperty("dados");
+describe("veredito de consultar_valores (medido na instância da Jura, 21/10/2026)", () => {
+  /**
+   * Os três corpos abaixo são TRANSCRIÇÕES de respostas reais da instância da
+   * Jura (versão 2.1.39), não corpos inventados. É a diferença entre testar o
+   * que a API faz e testar o que eu imagino que ela faça.
+   */
+  const TRAJETO_CURTO =
+    '{"dados":{"km":"2.1434887952179","itens":[{"tipo":"moto","valor":"1.00","retorno":0},' +
+    '{"tipo":"passeio","valor":"1.00","retorno":0},{"tipo":"utilitatio","valor":"1.00","retorno":0}]},"cod":1,"msg":["OK"]}';
+  const TRAJETO_LONGO =
+    '{"dados":{"km":"16.582105813979","itens":[{"tipo":"moto","valor":"1.00","retorno":0},' +
+    '{"tipo":"passeio","valor":"1.00","retorno":0},{"tipo":"utilitatio","valor":"1.00","retorno":0}]},"cod":1,"msg":["OK"]}';
+  /** Dois endereços INVENTADOS. A API respondeu OK, com km zero. */
+  const ENDERECO_INEXISTENTE =
+    '{"dados":{"km":"0","itens":[{"tipo":"moto","valor":"1.00","retorno":0},' +
+    '{"tipo":"passeio","valor":"1.00","retorno":0},{"tipo":"utilitatio","valor":"1.00","retorno":0}]},"cod":1,"msg":["OK"]}';
+
+  it("lê a cotação real: km, itens e valor em centavos", () => {
+    const veredito = lerConsultarValores(TRAJETO_CURTO);
+    expect(veredito.tipo).toBe("ok");
+    if (veredito.tipo !== "ok") return;
+
+    expect(veredito.dados.km).toBeCloseTo(2.1434887952179, 6);
+    expect(veredito.dados.itens).toHaveLength(3);
+    expect(itemDoVeiculo(veredito.dados, "M")).toMatchObject({
+      tipo: "moto",
+      veiculo: "M",
+      valorCentavos: 100,
+    });
+  });
+
+  it("⭐ endereço inexistente é RECUSADO, embora a API responda OK", () => {
+    // A API diz HTTP 200 e msg OK para endereço inventado. O único sinal é km=0.
+    // Sem esta recusa, o agente cotaria lugar nenhum e a entrega seria criada.
+    const veredito = lerConsultarValores(ENDERECO_INEXISTENTE);
+    expect(veredito.tipo).toBe("nao_entendido");
+    expect(veredito).toMatchObject({ motivo: expect.stringContaining("km zero") });
+  });
+
+  it("⭐ a grafia errada da API (utilitatio) e a certa viram o mesmo veículo", () => {
+    const comErro = lerConsultarValores(TRAJETO_CURTO);
+    const corrigida = lerConsultarValores(TRAJETO_CURTO.replace("utilitatio", "utilitario"));
+
+    for (const v of [comErro, corrigida]) {
+      expect(v.tipo).toBe("ok");
+      if (v.tipo !== "ok") continue;
+      expect(itemDoVeiculo(v.dados, "U")?.veiculo).toBe("U");
     }
   });
 
-  it("erro declarado continua sendo reconhecido como erro, e não como ausência de esquema", () => {
+  it("passeio não é do piloto: aparece na cotação com veiculo null, e não some", () => {
+    const veredito = lerConsultarValores(TRAJETO_CURTO);
+    if (veredito.tipo !== "ok") throw new Error("esperava ok");
+
+    const passeio = veredito.dados.itens.find((i) => i.tipo === "passeio");
+    expect(passeio).toBeDefined();
+    expect(passeio?.veiculo).toBeNull();
+    expect(itemDoVeiculo(veredito.dados, "M")).not.toBeNull();
+  });
+
+  it("⭐ o preço medido NÃO varia com a distância — registrado para não ser esquecido", () => {
+    const curto = lerConsultarValores(TRAJETO_CURTO);
+    const longo = lerConsultarValores(TRAJETO_LONGO);
+    if (curto.tipo !== "ok" || longo.tipo !== "ok") throw new Error("esperava ok nos dois");
+
+    // 2,14 km e 16,58 km devolvem o MESMO valor na instância da Jura: a tabela
+    // de preços não está configurada. O código lê o que a API manda; quem
+    // precisa agir é a Jura. Este caso existe para que a descoberta não se
+    // perca — se um dia a tabela for configurada, ele fica vermelho e alguém
+    // relê este comentário.
+    expect(longo.dados.km).toBeGreaterThan(curto.dados.km * 5);
+    expect(itemDoVeiculo(longo.dados, "M")?.valorCentavos).toBe(
+      itemDoVeiculo(curto.dados, "M")?.valorCentavos,
+    );
+  });
+
+  it("valor em centavos não passa por float", () => {
+    expect(valorEmCentavos("1.00")).toBe(100);
+    expect(valorEmCentavos("0.07")).toBe(7); // parseFloat*100 daria 7.000000000000001
+    expect(valorEmCentavos("15.5")).toBe(1550);
+    expect(valorEmCentavos("23,90")).toBe(2390);
+    expect(valorEmCentavos("12")).toBe(1200);
+    for (const ruim of ["", "abc", "1.2.3", "R$ 5,00", null, undefined, {}]) {
+      expect(valorEmCentavos(ruim), String(ruim)).toBeNull();
+    }
+  });
+
+  it("corpo sem itens, com item ilegível ou sem dados é recusado", () => {
+    for (const corpo of [
+      '{"msg":["OK"],"dados":{"km":"2","itens":[]}}',
+      '{"msg":["OK"],"dados":{"km":"2","itens":[{"tipo":"moto","valor":"abc"}]}}',
+      '{"msg":["OK"],"dados":{"km":"2"}}',
+      '{"msg":["OK"]}',
+    ]) {
+      expect(lerConsultarValores(corpo).tipo, corpo).toBe("nao_entendido");
+    }
+  });
+
+  it("erro declarado continua sendo reconhecido como erro", () => {
     expect(lerConsultarValores(ERRO_DE_CHAVE)).toMatchObject({
       tipo: "erro_declarado",
       mensagem: "Chave da empresa invalida!",
     });
+  });
+
+  it("o cod da cotação NÃO é código de entrega e não vaza para a saída", () => {
+    const veredito = lerConsultarValores(TRAJETO_CURTO);
+    if (veredito.tipo !== "ok") throw new Error("esperava ok");
+    expect(veredito.dados).not.toHaveProperty("cod");
+    expect(JSON.stringify(veredito.dados)).not.toContain('"cod"');
   });
 });
 
