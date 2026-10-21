@@ -69,13 +69,18 @@ Uma spec só muda por ADR curto (o que dizia, o que o teste mostrou, opções, d
 
 **Itens \[NC\] abertos que afetam o piloto**
 
+Revisto em 20/10/2026 pela [ADR-0006](../../adr/0006-o-que-a-documentacao-da-api-fechou-e-abriu.md), quando a documentação da API entrou no repositório ([referência](referencia-api-tem-entrega-v2.md)). Ela fechou três itens e abriu dois maiores.
+
 | Item | Fecha por | Se não fechar |
 | --- | --- | --- |
-| O que `clienteid` representa | Unionsystem (pergunta 1) | Piloto com um cliente só |
-| Serviço e Retorno assumidos pela API; uso de `data_entrega` e `hora_entrega` para entrega imediata | Unionsystem (pergunta 2), teste D1 | O valor cobrado pode divergir da cotação; sem preço ao cliente |
-| Débito no `solicitar` e erro de saldo insuficiente | Unionsystem (pergunta 3), teste D4 | A agente não comenta saldo |
-| Códigos de `status` | B2, C9, Unionsystem (pergunta 4) | Só estados comprovados são mostrados |
-| `notas` aparece na listagem e no `consultar` | B7, C5 | Reconciliação manual pela Central |
-| Encoding HTTP | C1 | Usa o formato dos exemplos e repete em produção |
-| Cotação igual ao valor do painel | B1 | Piloto sem preço ao cliente; só a Central cria |
+| **Retorno de `consultar_valores` — não documentado** | Sondagem registrada (SPEC-03 §10), ou Unionsystem | **Piloto sem preço ao cliente; só a Central cria.** É o item que mais custa |
+| **Formato do erro da API — não documentado** | Sondagem registrada | `REJEITADO` não é alcançável: toda falha de `solicitar` vira `INCERTO` e vai à Central (ADR-0006) |
+| Códigos de `status` e o que significa o `"C"` do exemplo | Unionsystem (pergunta 4); a documentação mostra um valor e não o explica | Nenhum status vira frase ao cliente, inclusive `"C"` |
+| O que escrever em `data_entrega`/`hora_entrega` para entrega imediata | Unionsystem (pergunta 2); a API não tem campo de agendamento nem de "imediata" | O valor cobrado pode divergir da cotação |
+| Débito no `solicitar` e erro de saldo insuficiente | Unionsystem (pergunta 3) | A agente não comenta saldo |
+| Base de produção da API | Unionsystem | O piloto roda contra o ambiente de demonstração |
+| Se o mesmo `clienteid` serve a vários remetentes | Unionsystem (pergunta 1) | Um par de chaves por cliente, como `delivery_accounts` já modela |
+| `notas` na listagem do painel | Painel \[Obs\] | Reconciliação manual pela Central. **No `consultar` já está fechado \[Doc\]**: volta no `dados` |
 | Conteúdo do payload de localização no canal do piloto | Arquivo cru do webhook (\`webhook\_events\_log\`) \[Aud\] | O pino só é tratado no Estágio 4 |
+
+**Fechados pela documentação \[Doc\]**, e por isso fora da tabela: o encoding HTTP (JSON cru sob `application/x-www-form-urlencoded`), `notas` no `consultar`, e que a API não expressa Serviço nem Retorno — o que a §1 já afirmava e agora tem fonte conferível aqui dentro.
