@@ -52268,6 +52268,50 @@ $f$;
 revoke execute on function public.fn_entregas_provisionar() from public, anon, authenticated;
 grant execute on function public.fn_entregas_provisionar() to service_role;
 
+-- ---- entregas: a transição atômica alcançável por PostgREST (migration 9002) ----
+--
+-- CÓPIA LITERAL do corpo da migration 9002. Entra ANTES do bloco da VARREDURA
+-- anon, que proíbe `create function` depois dele — e esta cria uma.
+--
+-- Por que existe: a transição de estado é
+-- `set state = $para, revision = revision + 1 where state = $de and revision = $esperada`,
+-- e PostgREST não expressa `revision = revision + 1`. As tools do agente só têm
+-- o cliente PostgREST, então sem esta RPC o caminho do agente teria de ler,
+-- somar em TypeScript e escrever de volta — duas idas ao banco, com janela
+-- entre elas, que é a corrida que o invariante I-2 proíbe.
+--
+-- Ela NÃO conhece a tabela de transições válidas: quem recusa `ENVIANDO →
+-- CONFIRMADO` segue sendo `lib/entregas/estados.ts`. Aqui mora só a atomicidade.
+
+create or replace function public.fn_entregas_transicionar(
+  p_id uuid,
+  p_organization_id uuid,
+  p_de text,
+  p_para text,
+  p_revisao integer
+)
+returns table (id uuid, state text, revision integer)
+language sql
+security definer
+set search_path = public, pg_temp
+as $$
+  update public.delivery_requests
+     set state = p_para,
+         revision = revision + 1,
+         updated_at = now()
+   where delivery_requests.id = p_id
+     and delivery_requests.organization_id = p_organization_id
+     and delivery_requests.state = p_de
+     and delivery_requests.revision = p_revisao
+  returning delivery_requests.id, delivery_requests.state, delivery_requests.revision;
+$$;
+
+-- As DUAS origens de EXECUTE (CLAUDE.md, migrations item 9).
+revoke execute on function public.fn_entregas_transicionar(uuid, uuid, text, text, integer)
+  from public, anon, authenticated;
+grant execute on function public.fn_entregas_transicionar(uuid, uuid, text, text, integer)
+  to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
