@@ -135,68 +135,6 @@ export async function transicionar(
   };
 }
 
-/**
- * O mínimo de um cliente PostgREST: chamar uma função do banco.
- *
- * As tools do agente recebem só o cliente PostgREST — não há pool de Postgres
- * no contexto delas (SPEC-04). Este é o contrato que elas satisfazem.
- */
-export interface ChamadaDeRpc {
-  rpc(
-    nome: string,
-    argumentos: Record<string, unknown>,
-  ): Promise<{ data: unknown; error: { message?: string } | null }>;
-}
-
-/**
- * A MESMA transição de `transicionar`, pelo caminho que o agente tem.
- *
- * ─── Por que existem dois caminhos, e por que não é duplicação ──────────────
- *
- * `revision = revision + 1` é aritmética sobre a própria coluna, e o cliente
- * PostgREST não a expressa. Sem a RPC, o agente teria de ler a revisão, somar
- * em TypeScript e escrever de volta: duas idas ao banco com uma janela entre
- * elas — exatamente a corrida que I-2 proíbe, e que o SIM duplicado produz.
- *
- * A REGRA não é duplicada: `transicaoPermitida` é conferida aqui também, e a
- * `fn_entregas_transicionar` do banco **não** conhece a tabela de transições.
- * O que a RPC guarda é só a atomicidade; o que é válido continua morando neste
- * arquivo, em um lugar só.
- *
- * Mesmos desfechos do caminho SQL: par inválido lança, perder a corrida devolve
- * `null`, vencer devolve a linha com a revisão já incrementada.
- */
-export async function transicionarPorRpc(
-  cliente: ChamadaDeRpc,
-  id: string,
-  de: EstadoDeEntrega,
-  para: EstadoDeEntrega,
-  revisaoEsperada: number,
-  organizationId: string,
-): Promise<LinhaTransicionada | null> {
-  if (!transicaoPermitida(de, para)) throw new TransicaoInvalidaError(de, para);
-
-  const { data, error } = await cliente.rpc("fn_entregas_transicionar", {
-    p_id: id,
-    p_organization_id: organizationId,
-    p_de: de,
-    p_para: para,
-    p_revisao: revisaoEsperada,
-  });
-  if (error) throw new Error(`entregas_transicao_falhou: ${error.message ?? "sem mensagem"}`);
-
-  // A RPC devolve LISTA (`returns table`): zero linha é quem perdeu a corrida,
-  // e é desfecho esperado — segundo SIM, replay, concorrência.
-  const linha = Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : undefined;
-  if (!linha) return null;
-
-  return {
-    id: String(linha.id),
-    state: linha.state as EstadoDeEntrega,
-    revision: Number(linha.revision),
-  };
-}
-
 /* ── payload canônico e hash (SPEC-02 §4) ─────────────────────────────────── */
 
 /** Em ordem alfabética: é a ordem das chaves do JSON canônico. */
