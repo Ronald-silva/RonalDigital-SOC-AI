@@ -100,6 +100,11 @@ const ALLOWLIST: Record<string, string> = {
     "quantidade, reason em vocabulário do programa e idempotency_key são dado " +
     "do programa de fidelidade, e a pessoa por trás já está anônima na cascata " +
     "(contact_id vira contato anonimizado, não contato legível).",
+  "entregas.delivery_account_contacts":
+    "Só o VÍNCULO contato↔conta do módulo de entregas (SPEC-02): ids, revoked_at e created_at. " +
+    "Não há texto da pessoa para zerar — nome, telefone e endereço moram em `contacts` (que a " +
+    "cascata já anonimiza) e no payload de `delivery_requests`, cuja seção está declarada em " +
+    "modulo_secoes_lgpd. Declarar seção aqui não teria coluna para nulificar (ADR-0005, decisão 3).",
 };
 
 /**

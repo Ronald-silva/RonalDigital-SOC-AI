@@ -154,6 +154,36 @@ beforeAll(() => {
  * arquivo tem de EXISTIR: exceção que aponta para teste que sumiu não prova nada.
  */
 const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao: string }> = {
+  // Núcleo de entregas (SPEC-02, ADR-0005): as quatro tabelas nascem em `fn_entregas_provisionar()`.
+  // A prova é do próprio módulo, com JWT real e linha REAL semeada nas duas organizações.
+  delivery_accounts: {
+    arquivo: "tests/invariants/entregas-isolamento.test.ts",
+    razao:
+      "T-02: authenticated e anon recusados em leitura E escrita (`permission denied`), RLS " +
+      "ligada e SEM policy, e o service_role lê as três contas: a tabela guarda as chaves " +
+      "cifradas do TEM ENTREGA e é server-only.",
+  },
+  delivery_account_contacts: {
+    arquivo: "tests/invariants/entregas-isolamento.test.ts",
+    razao:
+      "T-01/T-03: membro da organização A conta uma linha e zero da B, por JWT real, também " +
+      "com viewer; authenticated não escreve; e contato ou conta de OUTRA organização é " +
+      "recusado pelo trigger de mesma organização, no INSERT e no UPDATE.",
+  },
+  delivery_requests: {
+    arquivo: "tests/invariants/entregas-isolamento.test.ts",
+    razao:
+      "T-01: linha REAL em cada organização, contagem por JWT real (A vê 1, B vê 1, cruzado " +
+      "zero) e authenticated sem privilégio de escrita; a anonimização do contato zera o " +
+      "payload só dele (seção de LGPD declarada).",
+  },
+  delivery_api_calls: {
+    arquivo: "tests/invariants/entregas-isolamento.test.ts",
+    razao:
+      "T-01/T-08: isolamento por JWT real na leitura e append-only medido pelo catálogo e pelo " +
+      "erro: UPDATE, DELETE e TRUNCATE recusados a anon, authenticated e service_role, com " +
+      "INSERT do service_role como controle positivo.",
+  },
   honorarios_contratos: {
     arquivo: "tests/invariants/honorarios-rls-por-operacao.test.ts",
     razao:
