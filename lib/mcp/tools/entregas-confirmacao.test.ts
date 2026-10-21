@@ -1,0 +1,300 @@
+/**
+ * As duas tools que cobram — T-47, T-49, T-50 e o caminho de I-3 (SPEC-04 §7).
+ *
+ * O fake aqui **não decide nada**: ele devolve linhas e registra chamadas. As
+ * regras — as cinco condições, a transição atômica, a recusa de reenvio — moram
+ * no código sob teste. A atomicidade de verdade, sob concorrência, é medida
+ * contra Postgres em `tests/invariants/entregas-concorrencia.test.ts`.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+let linhasPorConsulta: (texto: string, valores: unknown[]) => Array<Record<string, unknown>> = () => [];
+const consultas: Array<{ texto: string; valores: unknown[] }> = [];
+
+vi.mock("@/lib/agent-engine/db/request-pool", () => ({
+  getRequestPool: () => ({
+    async query(texto: string, valores: unknown[] = []) {
+      consultas.push({ texto, valores });
+      return { rows: linhasPorConsulta(texto, valores) };
+    },
+  }),
+}));
+
+const chamarFake = vi.fn();
+vi.mock("@/lib/entregas/gateway/transporte", () => ({
+  chamar: (...args: unknown[]) => chamarFake(...args),
+  TIMEOUT_MS: 15000,
+}));
+
+import { crmEntregasConfirmar, crmEntregasPedirConfirmacao } from "./entregas-confirmacao";
+import type { McpContext } from "../types";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const CONTATO = "33333333-3333-4333-8333-333333333333";
+const CONTA = "44444444-4444-4444-8444-444444444444";
+
+const ctx = () =>
+  ({ organizationId: ORG, contatoDoTurno: CONTATO, supabase: {} }) as unknown as McpContext;
+
+const PAYLOAD = {
+  veiculo: "M",
+  endereco_coleta: "RUA A, 100, ALDEOTA",
+  endereco_entrega: "RUA B, 200, MEIRELES",
+  responsavel_coleta: "Ana",
+  responsavel_entrega: "João",
+  observacao: "",
+  descricao: "",
+};
+
+/** O hash tem de bater com o que `payloadHash` calcula — senão cai em `pedido_mudou`. */
+import { payloadHash } from "@/lib/entregas/estados";
+const HASH = payloadHash(PAYLOAD as never);
+
+const DAQUI_A_5_MIN = () => new Date(Date.now() + 5 * 60_000).toISOString();
+
+const RESUMO_ENVIADO = {
+  direction: "outbound",
+  body: "Pedido 7 · moto. Valor: R$ 12,50 (cotado agora). Responda SIM.",
+  em: new Date(Date.now() - 60_000).toISOString(),
+};
+
+interface Cenario {
+  mode?: "observacao" | "real";
+  state?: string;
+  confirmExpira?: string | null;
+  hash?: string;
+  mensagens?: Array<Record<string, unknown>>;
+  transicaoVence?: boolean;
+}
+
+function cenario(c: Cenario = {}) {
+  const vence = c.transicaoVence ?? true;
+  linhasPorConsulta = (texto, valores) => {
+    if (texto.includes("delivery_account_contacts")) {
+      return [{ account_id: CONTA, label: "Farmácia", base_url: "https://x.test", mode: c.mode ?? "real", limits: {} }];
+    }
+    if (texto.includes("from public.conversations")) return [{ id: "conv-1" }];
+    if (texto.includes("state in") && texto.includes("limit 1")) {
+      return [{
+        id: "req-1",
+        seq: 7,
+        ref_code: "SOC-0007",
+        state: c.state ?? "AGUARDANDO_CONFIRMACAO",
+        revision: 3,
+        payload: PAYLOAD,
+        payload_hash: c.hash ?? HASH,
+        quote: { valor_centavos: 1250, km: 2.1, cotado_em: "2026-10-21T11:58:00Z" },
+        confirm_expires_at: c.confirmExpira === undefined ? DAQUI_A_5_MIN() : c.confirmExpira,
+      }];
+    }
+    if (texto.includes("from public.messages")) return c.mensagens ?? [RESUMO_ENVIADO];
+    if (texto.includes("update public.delivery_requests") && texto.includes("set state =")) {
+      return vence ? [{ id: "req-1", state: valores[0], revision: 4 }] : [];
+    }
+    if (texto.includes("set tem_entrega_cod")) return [{ tem_entrega_cod: valores[0] }];
+    if (texto.includes("confirm_requested_at = now()")) {
+      return [{ confirm_requested_at: new Date().toISOString(), confirm_expires_at: DAQUI_A_5_MIN() }];
+    }
+    return [];
+  };
+}
+
+const RESPOSTA_BOA = {
+  desfecho: "ok" as const,
+  corpo: '{"cod":1253243,"msg":["OK"]}',
+  httpStatus: 200,
+  duracaoMs: 300,
+  tentativas: 1,
+};
+
+beforeEach(() => {
+  consultas.length = 0;
+  chamarFake.mockReset();
+  linhasPorConsulta = () => [];
+});
+
+describe("⭐ T-47: cada condição de I-1 recusa a criação", () => {
+  const casos: Array<[string, Cenario, string]> = [
+    ["estado errado", { state: "COTADO" }, "estado_errado"],
+    ["token vencido", { confirmExpira: new Date(Date.now() - 1000).toISOString() }, "token_expirado"],
+    ["sem token", { confirmExpira: null }, "token_expirado"],
+    ["pedido mudou depois do resumo", { hash: "outro-hash" }, "pedido_mudou"],
+    ["o resumo nunca saiu", { mensagens: [] }, "resumo_nao_saiu"],
+  ];
+
+  it.each(casos)("%s → recusa e NÃO chama a API", async (_nome, c, motivo) => {
+    cenario(c);
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.criada).toBe(false);
+    expect(r.motivo).toBe(motivo);
+    expect(chamarFake, "nenhuma chamada externa pode sair numa recusa").not.toHaveBeenCalled();
+  });
+
+  it("⭐ T-48: 'acho que sim' não cria, e tem motivo próprio", async () => {
+    cenario();
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "acho que sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.motivo).toBe("sim_ambiguo");
+    expect(chamarFake).not.toHaveBeenCalled();
+  });
+
+  it("⭐ 'sim, mas muda o endereço' não cria", async () => {
+    cenario();
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim, mas muda o endereço" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.criada).toBe(false);
+    expect(chamarFake).not.toHaveBeenCalled();
+  });
+});
+
+describe("⭐ caminho feliz, e UMA chamada só", () => {
+  it("com as cinco condições, cria e devolve o código", async () => {
+    cenario();
+    chamarFake.mockResolvedValue(RESPOSTA_BOA);
+
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.criada).toBe(true);
+    expect(r.codigo).toBe("1253243");
+    expect(chamarFake).toHaveBeenCalledTimes(1);
+    expect(chamarFake.mock.calls[0]![1]).toMatchObject({ operacao: "solicitar" });
+  });
+
+  it("⭐ o `notas` que vai à API é o ref_code — é por ele que a Central reconcilia", async () => {
+    cenario();
+    chamarFake.mockResolvedValue(RESPOSTA_BOA);
+    await crmEntregasConfirmar.handler({ mensagem_do_cliente: "sim" } as never, ctx());
+
+    const dados = (chamarFake.mock.calls[0]![1] as { dados: Record<string, string> }).dados;
+    expect(dados.notas).toBe("SOC-0007");
+    expect(dados.veiculo).toBe("M");
+    expect(dados.endereco_entrega).toContain("FORTALEZA");
+  });
+});
+
+describe("⭐ T-49: dois SIM criam UMA entrega (I-2)", () => {
+  it("quem perde a transição não chama a API e manda não tentar de novo", async () => {
+    cenario({ transicaoVence: false });
+    chamarFake.mockResolvedValue(RESPOSTA_BOA);
+
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.criada).toBe(false);
+    expect(r.motivo).toBe("ja_em_andamento");
+    expect(chamarFake, "o segundo SIM não pode chamar a API").not.toHaveBeenCalled();
+    expect(String(r.mensagem)).toContain("Não chame esta ferramenta de novo");
+  });
+});
+
+describe("⭐ T-50: conta em observação não toca a API (P-08)", () => {
+  it("o SIM gera ficha para a Central, e nenhuma entrega é criada", async () => {
+    cenario({ mode: "observacao" });
+    chamarFake.mockResolvedValue(RESPOSTA_BOA);
+
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.criada).toBe(false);
+    expect(r.motivo).toBe("conta_em_observacao");
+    expect(r.ficha).toMatchObject({ pedido: 7, ref_code: "SOC-0007", valor_centavos: 1250 });
+    expect(chamarFake, "conta em observação NUNCA chama a API").not.toHaveBeenCalled();
+  });
+});
+
+describe("⭐ I-3: resposta que não se entende vira INCERTO, nunca segunda chamada", () => {
+  const ruins: Array<[string, unknown]> = [
+    ["timeout", { desfecho: "timeout", corpo: "", httpStatus: null, duracaoMs: 15000, tentativas: 1 }],
+    ["msg OK sem cod", { desfecho: "ok", corpo: '{"msg":["OK"]}', httpStatus: 200, duracaoMs: 10, tentativas: 1 }],
+    ["erro declarado", { desfecho: "ok", corpo: '{"msg":["Saldo insuficiente"]}', httpStatus: 200, duracaoMs: 10, tentativas: 1 }],
+    ["corpo ilegível", { desfecho: "ok", corpo: "<html>502</html>", httpStatus: 200, duracaoMs: 10, tentativas: 1 }],
+  ];
+
+  it.each(ruins)("%s → incerto, uma chamada só, e NUNCA rejeitado", async (_nome, resposta) => {
+    cenario();
+    chamarFake.mockResolvedValue(resposta);
+
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.criada).toBe(false);
+    expect(r.motivo).toBe("resposta_incerta");
+    expect(r.urgente).toBe(true);
+    expect(chamarFake).toHaveBeenCalledTimes(1);
+    // A transição pedida é INCERTO. `REJEITADO` não é alcançável (ADR-0006).
+    const transicoes = consultas
+      .filter((c) => c.texto.includes("set state ="))
+      .map((c) => c.valores[0]);
+    expect(transicoes).toContain("INCERTO");
+    expect(transicoes).not.toContain("REJEITADO");
+  });
+
+  it("⭐ a mensagem proíbe o modelo de tentar de novo, em voz alta", async () => {
+    cenario();
+    chamarFake.mockResolvedValue(ruins[0]![1]);
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(String(r.mensagem)).toContain("NÃO tente de novo");
+    expect(String(r.mensagem)).toContain("duas cobranças");
+  });
+});
+
+describe("pedir_confirmacao (SPEC-04 §5.3)", () => {
+  it("exige COTADO: sem cotação não abre janela", async () => {
+    cenario({ state: "RASCUNHO" });
+    const r = (await crmEntregasPedirConfirmacao.handler({} as never, ctx())) as Record<string, unknown>;
+    expect(r.motivo).toBe("sem_cotacao");
+  });
+
+  it("⭐ T-46: acima do teto NÃO abre janela de confirmação", async () => {
+    linhasPorConsulta = (texto, valores) => {
+      if (texto.includes("delivery_account_contacts")) {
+        return [{ account_id: CONTA, label: "x", base_url: "https://x.test", mode: "real", limits: { valor_maximo_centavos: 1000 } }];
+      }
+      if (texto.includes("from public.conversations")) return [{ id: "conv-1" }];
+      if (texto.includes("state in") && texto.includes("limit 1")) {
+        return [{ id: "req-1", seq: 7, ref_code: "SOC-0007", state: "COTADO", revision: 3, payload: PAYLOAD, payload_hash: HASH, quote: { valor_centavos: 1250 }, confirm_expires_at: null }];
+      }
+      if (texto.includes("set state =")) return [{ id: "req-1", state: valores[0], revision: 4 }];
+      return [];
+    };
+
+    const r = (await crmEntregasPedirConfirmacao.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.motivo).toBe("valor_acima_do_teto");
+    // Nenhuma transição pode ter acontecido: o pedido fica em COTADO.
+    expect(consultas.filter((c) => c.texto.includes("set state ="))).toHaveLength(0);
+  });
+
+  it("⭐ devolve o que o resumo PRECISA conter — os dois campos que I-1 confere", async () => {
+    cenario({ state: "COTADO" });
+    const r = (await crmEntregasPedirConfirmacao.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.pedido).toBe(7);
+    expect(r.valor_centavos).toBe(1250);
+    expect(r.o_resumo_precisa_conter).toEqual(["o número do pedido", "o valor em reais"]);
+    expect(String(r.lembrete)).toContain("Não chame `confirmar` neste mesmo turno");
+  });
+});

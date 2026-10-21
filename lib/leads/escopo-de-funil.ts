@@ -163,6 +163,8 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // vacuidade logo acima.
   crm_entregas_rascunhar: "sem_funil",
   crm_entregas_cotar: "sem_funil",
+  crm_entregas_pedir_confirmacao: "sem_funil",
+  crm_entregas_confirmar: "sem_funil",
 };
 
 /**

@@ -42,6 +42,30 @@ export const TOOLS_ENTREGAS = declararTools([
     modulo: "entregas",
   },
   {
+    name: "crm_entregas_pedir_confirmacao",
+    category: "write",
+    rotulo: "Pedir o SIM do cliente",
+    explicacao:
+      "Abre a janela de 10 minutos para o cliente confirmar o pedido com o valor na frente, antes de qualquer cobrança.",
+    oQueToca: "Pedido de entrega aguardando confirmação",
+    // Ainda não cria entrega nem cobra — mas arma o gatilho que cobra.
+    risco: "atencao",
+    pacotes: ["atender"],
+    modulo: "entregas",
+  },
+  {
+    name: "crm_entregas_confirmar",
+    category: "write",
+    rotulo: "Criar a entrega depois do SIM",
+    explicacao:
+      "Confere a confirmação do cliente e pede a entrega ao sistema da transportadora. Gera cobrança e coloca um motoboy na rua — e o piloto não cancela entrega.",
+    oQueToca: "Entrega criada no sistema da transportadora",
+    // `critico`: atravessa a fronteira do irreversível.
+    risco: "critico",
+    pacotes: ["atender"],
+    modulo: "entregas",
+  },
+  {
     name: "crm_entregas_consultar",
     category: "read",
     rotulo: "Ver as entregas do cliente",

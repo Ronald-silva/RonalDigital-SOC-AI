@@ -1,0 +1,163 @@
+/**
+ * As cinco condições de I-1, validadas em código (SPEC-00, SPEC-04 §5.4).
+ *
+ * ─── A fronteira que este arquivo guarda ────────────────────────────────────
+ *
+ * Deste lado, um cliente escreveu alguma coisa. Do outro, existe uma entrega
+ * criada, um motoboy a caminho e uma cobrança emitida. Nada disso tem volta no
+ * piloto — ele não implementa `cancelar` (SPEC-00 §1).
+ *
+ * Por isso as cinco condições são conferidas **todas**, em código, e nenhuma
+ * delas é delegada ao modelo. O modelo entrega a mensagem crua; quem lê é
+ * `lerSim`, e quem confere o resto é esta função.
+ *
+ * ─── Por que ler a conversa, e não só o estado ──────────────────────────────
+ *
+ * As condições 4 e 5 existem para o caso em que o banco diz
+ * `AGUARDANDO_CONFIRMACAO` mas o resumo **nunca chegou ao cliente** — envio que
+ * falhou, canal fora do ar, mensagem engolida. Sem elas, um "sim" dito sobre
+ * outra coisa qualquer viraria uma entrega que o cliente não pediu, com o valor
+ * que ele nunca viu.
+ */
+import { lerSim, type LeituraDoSim } from "../confirmacao";
+import type { ConsultaDeEntregas } from "../estados";
+
+export type MotivoDaRecusa =
+  | "estado_errado"
+  | "token_expirado"
+  | "pedido_mudou"
+  | "resumo_nao_saiu"
+  | "sem_resposta_do_cliente"
+  | "nao_e_sim"
+  | "sim_ambiguo";
+
+export type VereditoDaConfirmacao =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly motivo: MotivoDaRecusa };
+
+export interface EstadoDaConfirmacao {
+  readonly state: string;
+  readonly confirmExpiresAt: string | null;
+  readonly payloadHashGravado: string;
+  readonly payloadHashRecalculado: string;
+}
+
+/**
+ * A mensagem enviada depois do pedido de confirmação **precisa conter o código
+ * do pedido e o valor** — são os dois campos que o resumo M1 carrega, e são a
+ * prova de que o cliente viu o que está autorizando.
+ *
+ * Procura o código em qualquer forma que o resumo use (`7`, `SOC-0007`) e o
+ * valor pelos dígitos, não pela formatação: `R$ 12,50` e `12.50` são o mesmo
+ * valor, e exigir uma grafia faria a prova depender de como o texto foi montado.
+ */
+export function resumoContemCodigoEValor(
+  texto: string,
+  seq: number,
+  valorCentavos: number,
+): boolean {
+  const semPontuacao = texto.replace(/[.\s]/g, "");
+  const temCodigo =
+    new RegExp(`\\b${seq}\\b`).test(texto) ||
+    texto.toUpperCase().includes(`SOC-${String(seq).padStart(4, "0")}`);
+
+  const reais = Math.floor(valorCentavos / 100);
+  const centavos = String(valorCentavos % 100).padStart(2, "0");
+  const temValor =
+    semPontuacao.includes(`${reais},${centavos}`) ||
+    semPontuacao.includes(`${reais}.${centavos}`) ||
+    semPontuacao.includes(`${reais}${centavos}`);
+
+  return temCodigo && temValor;
+}
+
+export interface MensagemDaConversa {
+  readonly direction: "inbound" | "outbound";
+  readonly body: string;
+  readonly em: string;
+}
+
+/**
+ * As mensagens da conversa depois do pedido de confirmação, em ordem.
+ *
+ * `sent_at` quando existe, `created_at` quando não: uma mensagem de saída que
+ * ainda não saiu não tem `sent_at`, e usá-lo sozinho a esconderia — o que
+ * transformaria "o resumo não saiu" em "não há mensagem", dois diagnósticos
+ * diferentes.
+ */
+const SQL_DEPOIS_DO_PEDIDO = `select direction, coalesce(body, '') as body,
+       coalesce(sent_at, created_at) as em
+  from public.messages
+ where organization_id = $1 and conversation_id = $2
+   and coalesce(sent_at, created_at) >= $3::timestamptz
+ order by coalesce(sent_at, created_at) asc`;
+
+export async function mensagensDepoisDoPedido(
+  db: ConsultaDeEntregas,
+  organizationId: string,
+  conversationId: string,
+  desde: string,
+): Promise<MensagemDaConversa[]> {
+  const { rows } = await db.query(SQL_DEPOIS_DO_PEDIDO, [organizationId, conversationId, desde]);
+  return rows.map((l) => ({
+    direction: l.direction === "inbound" ? "inbound" : "outbound",
+    body: String(l.body ?? ""),
+    em: String(l.em),
+  }));
+}
+
+export interface EntradaDoVeredito {
+  readonly estado: EstadoDaConfirmacao;
+  readonly seq: number;
+  readonly valorCentavos: number;
+  readonly mensagens: readonly MensagemDaConversa[];
+  readonly agora: Date;
+}
+
+/**
+ * As cinco condições, na ordem em que falham mais barato.
+ *
+ * A ordem importa para o DIAGNÓSTICO, não para a segurança: todas precisam
+ * valer. Mas recusar por estado antes de varrer a conversa dá ao agente o
+ * motivo mais útil primeiro — "o pedido mudou" leva a um resumo novo, enquanto
+ * "não é sim" leva a pedir um SIM claro.
+ */
+export function conferirConfirmacao(entrada: EntradaDoVeredito): VereditoDaConfirmacao {
+  const { estado, mensagens, agora } = entrada;
+
+  // 1. O estado.
+  if (estado.state !== "AGUARDANDO_CONFIRMACAO") return { ok: false, motivo: "estado_errado" };
+
+  // 2. O token de 10 minutos.
+  if (!estado.confirmExpiresAt) return { ok: false, motivo: "token_expirado" };
+  if (new Date(estado.confirmExpiresAt).getTime() <= agora.getTime()) {
+    return { ok: false, motivo: "token_expirado" };
+  }
+
+  // 3. O pedido não mudou depois do resumo. Correção derruba o SIM: o cliente
+  //    autorizou o que leu, não o que o pedido virou depois.
+  if (estado.payloadHashGravado !== estado.payloadHashRecalculado) {
+    return { ok: false, motivo: "pedido_mudou" };
+  }
+
+  // 4. O resumo SAIU, com código e valor. É a prova de que o cliente viu o que
+  //    está autorizando — o banco dizer que pediu confirmação não basta.
+  const indiceDoResumo = mensagens.findIndex(
+    (m) =>
+      m.direction === "outbound" &&
+      resumoContemCodigoEValor(m.body, entrada.seq, entrada.valorCentavos),
+  );
+  if (indiceDoResumo === -1) return { ok: false, motivo: "resumo_nao_saiu" };
+
+  // 5. E veio resposta DEPOIS dele. Só a ÚLTIMA conta: quem corrige e depois
+  //    diz "sim" está confirmando a correção, não o resumo antigo.
+  const depois = mensagens.slice(indiceDoResumo + 1).filter((m) => m.direction === "inbound");
+  const ultima = depois.at(-1);
+  if (!ultima) return { ok: false, motivo: "sem_resposta_do_cliente" };
+
+  const leitura: LeituraDoSim = lerSim(ultima.body);
+  if (leitura === "ambiguo") return { ok: false, motivo: "sim_ambiguo" };
+  if (leitura !== "sim") return { ok: false, motivo: "nao_e_sim" };
+
+  return { ok: true };
+}

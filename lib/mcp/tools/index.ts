@@ -56,6 +56,10 @@ import {
   crmEntregasCotar,
   crmEntregasRascunhar,
 } from "./entregas";
+import {
+  crmEntregasConfirmar,
+  crmEntregasPedirConfirmacao,
+} from "./entregas-confirmacao";
 import { crmGetHonorariosContrato, crmListHonorariosParcelas } from "./honorarios";
 import { crmDescribeExternalData, crmQueryExternalData } from "./dados-externos";
 import { crmListPrivacyRequests } from "./privacidade";
@@ -130,6 +134,8 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmListHonorariosParcelas,
   crmEntregasRascunhar,
   crmEntregasCotar,
+  crmEntregasPedirConfirmacao,
+  crmEntregasConfirmar,
   crmEntregasConsultar,
   crmPrepararProposta,
   crmDescribeExternalData,

@@ -297,6 +297,173 @@ despacho reais. Antes de qualquer teste de criação, a Jura precisa dizer se es
 conta é isolada ou se ela aciona a operação de verdade. Enquanto não disser,
 `solicitar` não é exercitado (SPEC-03 §10, regra 2).
 
+## 7.5 O painel da Jura \[Obs\] — telas de 21/10/2026
+
+Telas do painel do cliente em `entregas.juraexpress.app.br`, cedidas pelo dono
+do projeto, com acesso dado pelo Sr. Raimundo. **Nenhum nome, telefone ou
+endereço das telas entra aqui** (P-10): o que se registra é formato e
+vocabulário.
+
+Isto é \[Obs\] **do painel**, e painel não é API. Onde os dois discordarem,
+quem manda sobre o que o módulo faz é a API — o painel diz o que a operação
+humana enxerga, que é outra coisa.
+
+### 7.5.1 ⚠️ A cotação e a cobrança DIVERGEM
+
+| Fonte | Valor |
+| --- | --- |
+| `consultar_valores`, a API que o agente usaria | **R$ 1,00** |
+| Uma entrega real no painel (código `1253243`) | **R$ 9,99** |
+
+A entrega real traz a composição: Valor Corrida R$ 9,99, Valor Serviço R$ 0,00,
+Valor Retorno, Valor Multa e Valor Adicional zerados, **Total R$ 9,99**.
+
+Isto converte o \[NC\] "cotação igual ao valor do painel" (SPEC-00 §5) de dúvida
+em **divergência medida**, e muda o peso dela: um agente que cotasse R$ 1,00
+numa entrega cobrada a R$ 9,99 estaria **mentindo sobre preço** ao cliente da
+Jura — o que P-03 proíbe por nome.
+
+**Pista da causa, ainda \[Hip\]:** o painel tem um campo **Serviço** (padrão
+`ENTREGA PROGRAMADA`) que a API **não expressa**. A cotação pela API pode cair
+em outro serviço, com outra tabela. Não medido.
+
+### 7.5.2 O saldo é dinheiro de verdade
+
+A conta mostra **saldo disponível** e tem tela de **Recarga de Crédito**, com
+histórico. Existe, portanto, débito por entrega — parte da pergunta 3 à
+Unionsystem.
+
+**Consequência operacional:** um `solicitar` com esta conta gasta saldo real e
+põe um motoboy na rua. Continua valendo a regra da SPEC-03 §10: só com
+autorização explícita, uma vez.
+
+### 7.5.3 ⚠️ Correção de uma afirmação anterior: a Central CONSEGUE cancelar
+
+A tela de detalhes tem os botões **Cancelar Entrega** e **Confirmar Retorno
+Recibo**. Os documentos deste módulo vinham repetindo que "uma entrega criada
+por engano fica lá, porque o piloto não implementa `cancelar`". A primeira
+metade é falsa: o piloto não cancela **pela API**, mas uma pessoa cancela **pelo
+painel**.
+
+O risco de um teste de criação é menor do que estava escrito — segue sendo
+dinheiro e motoboy real, mas tem desfazer humano.
+
+### 7.5.4 O painel tem o que a API não tem
+
+| Campo do painel | Na API |
+| --- | --- |
+| **Serviço** (`ENTREGA PROGRAMADA`) | não existe |
+| **Retorno** (`NÃO`) | não existe no `solicitar`; existe por item na cotação |
+| **"Gostaria de Agendar?"** + Data e Hora de Agendamento | não existe |
+| **Roterizar** / **Múltiplas Destinos** | não existe — fora do piloto |
+| **Entregador** | `motoboy` (opcional) |
+| **Nº do Pedido** | `notas` |
+| **Complemento / Observações** | `observacao` |
+
+**⚠️ O painel tem DOIS pares de data/hora, a API tem UM.** "Data/Hora
+Solicitado" vem preenchido com o instante do pedido e não é editável; "Data/Hora
+Agendamento" só vale com a caixa marcada. A API tem só `data_entrega` e
+`hora_entrega`. **Qual dos dois pares ela é** continua \[NC\] — e a pergunta
+ficou mais perigosa: se for o agendamento, mandar data e hora **agenda** a
+entrega em vez de pedir para agora.
+
+### 7.5.5 O vocabulário de status do painel
+
+**Situação: `SOLICITADO`**, numa entrega cujo `Tipo` é `NORMAL` e `Veículo` é
+`MOTO`. A tela traz seis carimbos de tempo, que são as etapas do ciclo:
+
+```
+Solicitado → Enviado → Aceito → Chegou → Retirado → Entregue
+```
+
+Mais `Data Entregue`, `Recibo Devolvido`, `Recebedor`, `Documento`, e dois
+quilômetros distintos: **KM Rota** e **KM Cobrança** (3,80 e 0,00 na entrega
+observada).
+
+**O que isto NÃO fecha:** a API devolve `status` como letra (o exemplo da
+documentação traz `"C"`), e nenhuma medição ligou letra a nome ainda. O caminho
+para fechar é um `consultar` do código `1253243`, cuja situação no painel é
+`SOLICITADO` — leitura pura, e a primeira linha da tabela.
+
+### 7.5.6 A ordem dos campos da ficha
+
+Os blocos de endereço do painel vêm assim:
+
+```
+Coleta:   RESPONSÁVEL / ORIGEM  / ENDEREÇO
+Entrega:  RESPONSÁVEL / DESTINO / ENDEREÇO
+```
+
+A ficha da SPEC-01 §6 põe o endereço primeiro e o responsável depois. Quem copia
+para o painel lê na ordem de cima — vale alinhar a ficha a ela, para a Central
+não ter de reordenar campo a campo, que é onde nasce erro de digitação.
+
+O endereço aparece no formato de saída já conhecido (vírgula e traço), com
+`BRAZIL` no fim.
+
+## 7.6 ⭐ A resposta REAL do `consultar` — 21/10/2026
+
+Um `consultar` do código `1253243`, leitura pura. **A primeira resposta de
+sucesso que o módulo viu**, e ela corrige a documentação em três pontos.
+
+```json
+{"msg":["OK"],"dados":{"codigo":"1253243","descricao":"…","status":"A",
+ "descstatus":"Solicitado","origem":"…","destino":"…","notas":"001",
+ "observacao":null,"data_cadastro":"2026-10-19","hora_cadastro":"17:24:29",
+ "cliente":"23","responsavel_coleta":"…","responsavel_entrega":"…",
+ "endereco_coleta":"…","endereco_entrega":"…","veiculo":"M",
+ "data_recibo":null,"hora_recibo":null,"valor":"9.990","km":"3.800",
+ "motoboy":null,"nomemotoboy":null,
+ "lat_coleta":"…","long_coleta":"…","lat_entrega":"…","long_entrega":"…"}}
+```
+
+### 7.6.1 ⭐ `descstatus`: a API diz o status POR EXTENSO
+
+A documentação só mostra `status`, uma letra. A resposta real traz **também**
+`descstatus` — aqui, `"Solicitado"`, que é exatamente o que o painel exibe.
+
+Isto **reverte** a consequência 3 da [ADR-0006](../../adr/0006-o-que-a-documentacao-da-api-fechou-e-abriu.md):
+o módulo nasceu sem poder narrar andamento porque traduzir a letra por conta
+própria é adivinhação. Repassar o que a API **escreveu** não é — é o que I-5
+pede. A letra crua segue sem virar frase; o texto da API, sim.
+
+Sem `descstatus` na resposta, não há o que narrar, e o código devolve `null` em
+vez de inventar.
+
+### 7.6.2 ⚠️ O valor tem TRÊS casas, e isso quebrou o nosso parser
+
+`"valor":"9.990"` — três casas decimais. O `consultar_valores` devolve duas
+(`"1.00"`). **Dois endpoints da mesma API, duas precisões.**
+
+O parser do módulo aceitava até duas e **recusava** `"9.990"`: em produção, todo
+valor real de entrega teria chegado como ilegível, e o pedido iria à Central sem
+motivo aparente. Corrigido para três casas, com a terceira arredondada.
+
+**O ponto é separador DECIMAL, e isso é confirmado por duas leituras
+independentes:** o painel mostra **R$ 9,99** para esta mesma entrega, e o `km`
+da mesma resposta vem `"3.800"` — 3,8 km, não 3.800 km, numa corrida dentro de
+Fortaleza.
+
+### 7.6.3 Os nomes dos campos não são os da documentação
+
+A documentação descreve a resposta do `consultar` com `data_entrega` e
+`hora_entrega`. A resposta real traz **`data_cadastro`** e **`hora_cadastro`**.
+Quem tivesse escrito código contra a documentação leria `undefined`.
+
+### 7.6.4 O que a resposta traz e ninguém esperava
+
+| Campo | Para quê |
+| --- | --- |
+| `lat_coleta` / `long_coleta` / `lat_entrega` / `long_entrega` | A API **geocodifica**. É um sinal de endereço entendido mais forte que `km > 0` |
+| `valor` | O valor REAL da entrega — é por aqui que a divergência da [ADR-0007](../../adr/0007-a-cotacao-e-a-cobranca-divergem.md) pode ser medida entrega a entrega, sem olhar o painel |
+| `nomemotoboy` | O nome do entregador quando atribuído. **Posição e previsão continuam não existindo** |
+| `cliente` | Um identificador interno da conta no TEM ENTREGA |
+| `notas` | Volta com o que foi enviado — confirma que o `ref_code` reconcilia |
+
+**Os dois endereços voltam em formatos DIFERENTES na mesma resposta**: o de
+coleta com traço (`RUA X, 1 - BAIRRO , CIDADE - CE, BRAZIL`) e o de entrega só
+com vírgulas. Mais uma razão para nunca comparar endereço enviado com devolvido.
+
 ## 8. Ambiente de demonstração
 
 `https://demo.tementrega.com.br` — painel com empresa, usuário e senha `demo`,

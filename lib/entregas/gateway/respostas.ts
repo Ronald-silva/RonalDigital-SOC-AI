@@ -106,13 +106,26 @@ export function estadoAposSolicitar(veredito: Veredito<SolicitarOk>): "CRIADO" |
 
 export interface ConsultarOk {
   readonly codigo: string;
-  /**
-   * O valor CRU, como veio. Guardado para auditoria e NUNCA traduzido ao
-   * cliente: a documentação mostra um único valor (`"C"`) sem dizer o que é, e
-   * inventar significado é o que P-03 proíbe por nome (I-5).
-   */
+  /** A letra crua (`"A"`, `"C"`…). Guardada para auditoria, nunca mostrada. */
   readonly statusCru: string | null;
+  /**
+   * ⭐ **O status POR EXTENSO, dito pela própria API** (`descstatus`).
+   *
+   * Medido em 21/10/2026: a resposta real traz `"status":"A"` E
+   * `"descstatus":"Solicitado"`. A documentação não menciona este campo, e por
+   * isso o módulo nasceu sem poder narrar andamento nenhum.
+   *
+   * Repassar este texto **não é inventar**: é exatamente o que I-5 autoriza —
+   * dizer o que a API provou. O que continua proibido é traduzir a LETRA por
+   * conta própria, que é adivinhação.
+   */
+  readonly statusPorExtenso: string | null;
+  /** O valor REAL da entrega, em centavos. É o que a Jura cobra. */
+  readonly valorCentavos: number | null;
+  readonly km: number | null;
   readonly temRecibo: boolean;
+  /** Nome do entregador quando já atribuído. Posição e prazo a API não dá. */
+  readonly nomeDoMotoboy: string | null;
 }
 
 /**
@@ -140,25 +153,42 @@ export function lerConsultar(corpoBruto: string, codigoPedido: string): Veredito
   if (String(codigo).trim() !== codigoPedido.trim()) {
     return { tipo: "nao_entendido", motivo: "codigo devolvido difere do consultado" };
   }
-  const status = linha.status;
+  const texto = (valor: unknown) =>
+    typeof valor === "string" && valor.trim() !== "" ? valor.trim() : null;
+  const kmBruto = Number(linha.km);
+
   return {
     tipo: "ok",
     dados: {
       codigo: String(codigo).trim(),
-      statusCru: typeof status === "string" ? status : null,
+      statusCru: texto(linha.status),
+      statusPorExtenso: texto(linha.descstatus),
+      valorCentavos: valorEmCentavos(linha.valor),
+      km: Number.isFinite(kmBruto) && kmBruto > 0 ? kmBruto : null,
       temRecibo: Boolean(linha.data_recibo) && Boolean(linha.hora_recibo),
+      nomeDoMotoboy: texto(linha.nomemotoboy),
     },
   };
 }
 
 /**
- * **Nenhum valor de `status` vira frase ao cliente** — nem o `"C"` do exemplo.
+ * O que a agente pode dizer ao cliente sobre o andamento.
  *
- * Existe como função para ter um lugar único onde a regra é cobrada por teste
- * (T-28) e um lugar único para mudar quando a Unionsystem mandar a tabela.
+ * ─── Esta regra VIROU, e a volta está escrita porque ela importa ────────────
+ *
+ * Até 21/10/2026 a resposta era **sempre `null`**: a documentação só mostrava
+ * `"status":"C"`, sem dizer o que a letra significava, e traduzi-la por
+ * conta própria é o que P-03 proíbe. A ADR-0006 registrou isso.
+ *
+ * A medição contra a instância da Jura mostrou que a API devolve **também**
+ * `descstatus`, o nome por extenso. Repassar o que a API escreveu não é
+ * inventar — é o que I-5 pede. O que segue proibido é traduzir a LETRA sozinha.
+ *
+ * Por isso a função recebe a RESPOSTA, não a letra: quem só tem a letra não
+ * tem o que dizer, e o tipo garante isso.
  */
-export function statusEhNarravel(_statusCru: string | null): false {
-  return false;
+export function andamentoNarravel(dados: ConsultarOk): string | null {
+  return dados.statusPorExtenso;
 }
 
 /* ── consultar_valores ─────────────────────────────────────────────────────── */
@@ -180,21 +210,33 @@ export interface CotacaoOk {
 }
 
 /**
- * `"1.00"` → `100`, sem passar por float.
+ * `"1.00"` → `100`; `"9.990"` → `999`. Sem passar por float.
  *
- * `parseFloat(x) * 100` erra: `"0.07" * 100` dá `7.000000000000001`. Dinheiro
- * não tolera isso, e a doutrina do repositório guarda valor em centavos
- * inteiros justamente para não depender de arredondamento.
+ * ─── Por que TRÊS casas, e não duas ─────────────────────────────────────────
  *
- * Só o ponto foi observado como separador; a vírgula é aceita por robustez, e
- * qualquer outra forma é recusada em vez de adivinhada.
+ * A primeira versão aceitava até duas casas, porque `consultar_valores` devolve
+ * `"1.00"`. **Medido em 21/10/2026: o `consultar` devolve `"9.990"` — três
+ * casas** —, e aquele regex o RECUSAVA. Em produção, todo valor real de entrega
+ * teria chegado como ilegível, e o pedido iria para a Central sem motivo
+ * aparente. Dois endpoints da mesma API, duas precisões.
+ *
+ * ─── Por que o ponto é decimal, e isto não é suposição ──────────────────────
+ *
+ * `"9.990"` poderia ser nove mil novecentos e noventa, se o ponto fosse
+ * separador de milhar. Não é: o painel mostra **R$ 9,99** para a MESMA entrega
+ * (referência §7.5.1), e o `km` da mesma resposta vem `"3.800"` — 3,8 km, não
+ * 3.800 km, numa corrida dentro de Fortaleza. As duas leituras se confirmam.
+ *
+ * `parseFloat(x) * 100` continua fora: `"0.07" * 100` dá `7.000000000000001`.
+ * A terceira casa é sub-centavo e é arredondada, não descartada.
  */
 export function valorEmCentavos(bruto: unknown): number | null {
   const texto = typeof bruto === "number" ? String(bruto) : bruto;
   if (typeof texto !== "string") return null;
-  const casado = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(texto.trim());
+  const casado = /^(\d+)(?:[.,](\d{1,3}))?$/.exec(texto.trim());
   if (!casado) return null;
-  return Number(casado[1]) * 100 + Number((casado[2] ?? "").padEnd(2, "0"));
+  const milesimos = Number(casado[1]) * 1000 + Number((casado[2] ?? "").padEnd(3, "0"));
+  return Math.round(milesimos / 10);
 }
 
 /**

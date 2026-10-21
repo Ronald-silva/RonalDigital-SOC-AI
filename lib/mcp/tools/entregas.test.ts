@@ -137,12 +137,27 @@ describe("⭐ T-42: a assinatura é a barreira (SPEC-04 §2, invariante I-4)", (
 
 describe("⭐ a capacidade some com o módulo desligado (SPEC-04 §4)", () => {
   it("toda entrada do catálogo declara modulo: entregas", () => {
-    expect(TOOLS_ENTREGAS).toHaveLength(3);
+    expect(TOOLS_ENTREGAS).toHaveLength(5);
     for (const t of TOOLS_ENTREGAS) expect(t.modulo, t.name).toBe("entregas");
   });
 
   it("nenhuma entra no pacote `vender` — a folga do teto é de quem vende", () => {
     for (const t of TOOLS_ENTREGAS) expect(t.pacotes).toEqual(["atender"]);
+  });
+
+  it("⭐ só `confirmar` é anunciada como crítica — é a única irreversível", () => {
+    // O risco é o que quem administra lê antes de ligar a capacidade. Nivelar
+    // tudo por cima faria `critico` perder significado; nivelar por baixo
+    // esconderia a única que põe motoboy na rua e emite cobrança, num piloto
+    // que não implementa cancelamento.
+    const risco = Object.fromEntries(TOOLS_ENTREGAS.map((t) => [t.name, t.risco]));
+    expect(risco).toEqual({
+      crm_entregas_rascunhar: "atencao",
+      crm_entregas_cotar: "atencao",
+      crm_entregas_pedir_confirmacao: "atencao",
+      crm_entregas_confirmar: "critico",
+      crm_entregas_consultar: "seguro",
+    });
   });
 });
 
@@ -273,18 +288,55 @@ describe("consultar (SPEC-04 §5.5)", () => {
     expect(JSON.stringify(alheio)).not.toContain("outra conta");
   });
 
-  it("⭐ T-52: a resposta nunca traz status traduzido", async () => {
+  it("⭐ T-52: o andamento é o que a API ESCREVEU, nunca tradução nossa da letra", async () => {
     bancoComConta({
       entrega: { seq: 7, ref_code: "SOC-0007", state: "CRIADO", tem_entrega_cod: "1253243", created_at: "2026-10-21T00:00:00Z" },
+    });
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: '{"msg":["OK"],"dados":{"codigo":"1253243","status":"A","descstatus":"Solicitado","valor":"9.990","km":"3.800","data_recibo":null,"hora_recibo":null,"nomemotoboy":null}}',
+      httpStatus: 200,
+      duracaoMs: 300,
+      tentativas: 1,
     });
 
     const r = (await crmEntregasConsultar.handler({ pedido: "7" } as never, ctx())) as Record<string, unknown>;
 
     expect(r.encontrada).toBe(true);
-    expect(r.codigo).toBe("1253243");
-    // Nenhum campo de status sai para o cliente (I-5): a Central confirma.
-    expect(r).not.toHaveProperty("status");
-    expect(String(r.observacao)).toContain("Central");
+    expect(r.andamento).toBe("Solicitado");
+    expect(r.valor_cobrado_centavos).toBe(999);
+    // A LETRA crua nunca sai para quem fala com o cliente.
+    expect(JSON.stringify(r)).not.toContain('"A"');
+    expect(String(r.mensagem)).toContain("NÃO prometa prazo");
+  });
+
+  it("⭐ sem `descstatus`, a tool NÃO inventa andamento", async () => {
+    bancoComConta({
+      entrega: { seq: 7, ref_code: "SOC-0007", state: "CRIADO", tem_entrega_cod: "1253243", created_at: "2026-10-21T00:00:00Z" },
+    });
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: '{"msg":["OK"],"dados":{"codigo":"1253243","status":"Z","valor":"9.990","km":"1.000"}}',
+      httpStatus: 200,
+      duracaoMs: 300,
+      tentativas: 1,
+    });
+
+    const r = (await crmEntregasConsultar.handler({ pedido: "7" } as never, ctx())) as Record<string, unknown>;
+
+    expect(r.andamento).toBeNull();
+    expect(String(r.mensagem)).toContain("Central");
+  });
+
+  it("entrega sem código do TEM ENTREGA não consulta a API", async () => {
+    bancoComConta({
+      entrega: { seq: 7, ref_code: "SOC-0007", state: "TRANSFERIDO", tem_entrega_cod: null, created_at: "2026-10-21T00:00:00Z" },
+    });
+
+    const r = (await crmEntregasConsultar.handler({ pedido: "7" } as never, ctx())) as Record<string, unknown>;
+
+    expect(r.andamento).toBeNull();
+    expect(chamarFake).not.toHaveBeenCalled();
   });
 });
 

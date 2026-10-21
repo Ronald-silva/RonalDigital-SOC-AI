@@ -73,7 +73,9 @@ Revisto em 20/10/2026 pela [ADR-0006](../../adr/0006-o-que-a-documentacao-da-api
 
 | Item | Fecha por | Se não fechar |
 | --- | --- | --- |
-| **Retorno de `consultar_valores` — não documentado** | Sondagem registrada (SPEC-03 §10), ou Unionsystem | **Piloto sem preço ao cliente; só a Central cria.** É o item que mais custa |
+| **⚠️ A cotação DIVERGE da cobrança** — a API devolve R$ 1,00 para qualquer trajeto; uma entrega real no painel custou R$ 9,99 | Comparar, para a MESMA entrega, o cotado e o cobrado ([ADR-0007](../../adr/0007-a-cotacao-e-a-cobranca-divergem.md)) | **A agente não diz preço.** Monta o pedido, registra a cotação e passa à Central |
+| ~~Retorno de `consultar_valores` — não documentado~~ | **Fechado \[Obs\] em 21/10/2026** — medido contra a instância da Jura; o formato está na [referência](referencia-api-tem-entrega-v2.md) §7.4 | — |
+| **Que `Serviço` a criação por API assume** — o painel tem o campo (padrão `ENTREGA PROGRAMADA`) e a API não | Unionsystem | Pode ser a causa da divergência de preço acima |
 | **Formato do erro da API — não documentado** | Sondagem registrada | `REJEITADO` não é alcançável: toda falha de `solicitar` vira `INCERTO` e vai à Central (ADR-0006) |
 | Códigos de `status` e o que significa o `"C"` do exemplo | Unionsystem (pergunta 4); a documentação mostra um valor e não o explica | Nenhum status vira frase ao cliente, inclusive `"C"` |
 | O que escrever em `data_entrega`/`hora_entrega` para entrega imediata | Unionsystem (pergunta 2); a API não tem campo de agendamento nem de "imediata" | O valor cobrado pode divergir da cotação |

@@ -25,7 +25,12 @@ import { z } from "zod";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { resolverContaDoContato } from "@/lib/entregas/autorizacao";
 import { chamar } from "@/lib/entregas/gateway/transporte";
-import { itemDoVeiculo, lerConsultarValores } from "@/lib/entregas/gateway/respostas";
+import {
+  andamentoNarravel,
+  itemDoVeiculo,
+  lerConsultar,
+  lerConsultarValores,
+} from "@/lib/entregas/gateway/respostas";
 import { canonicalizarPayload, payloadHash } from "@/lib/entregas/estados";
 import { lerLimites, tetoEmCentavos } from "@/lib/entregas/limites";
 import { criarRascunho } from "@/lib/entregas/rascunho";
@@ -307,9 +312,11 @@ const consultarShape = {
 export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
   name: "crm_entregas_consultar",
   description:
-    "Mostra as entregas da conta deste cliente. Use quando ele perguntar 'status do 7', 'minhas " +
-    "entregas' ou citar um código. O andamento NÃO é traduzido: diga que a Central confirma o " +
-    "status e não prometa prazo, posição do motoboy nem previsão de chegada.",
+    "Mostra as entregas da conta deste cliente e consulta o andamento no sistema da " +
+    "transportadora. Use quando ele perguntar 'status do 7', 'minhas entregas' ou citar um " +
+    "código. Diga o andamento EXATAMENTE como vier em `andamento`, com a hora da consulta — e " +
+    "quando ele vier vazio, diga que a Central confirma. NUNCA prometa prazo, posição do " +
+    "motoboy nem previsão de chegada: a API não devolve isso.",
   inputSchema: consultarShape,
   category: "read",
   requiresRole: "agent",
@@ -337,13 +344,49 @@ export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
           mensagem: "não achei esse pedido na conta deste cliente. Confirme o número com ele.",
         };
       }
-      return {
+
+      const base = {
         encontrada: true,
         pedido: achada.seq,
         ref_code: achada.refCode,
         codigo: achada.cod,
         criada_em: achada.criadaEm,
-        observacao: "o andamento é confirmado pela Central — não prometa prazo nem posição.",
+      };
+
+      // Sem código do TEM ENTREGA não há o que perguntar: a entrega ainda não
+      // foi criada lá (está em montagem, transferida ou incerta).
+      if (!achada.cod) {
+        return { ...base, andamento: null, mensagem: "este pedido ainda não foi criado no sistema da transportadora." };
+      }
+
+      const resposta = await chamar(db, {
+        organizationId: ctx.organizationId,
+        accountId: conta.accountId,
+        operacao: "consultar",
+        dados: { entrega: achada.cod },
+      });
+      if (resposta.desfecho !== "ok") {
+        return { ...base, andamento: null, mensagem: "não consegui consultar o andamento agora. Diga que a Central confirma." };
+      }
+
+      const veredito = lerConsultar(resposta.corpo, achada.cod);
+      if (veredito.tipo !== "ok") {
+        return { ...base, andamento: null, mensagem: "não consegui ler o andamento. Diga que a Central confirma." };
+      }
+
+      // `andamentoNarravel` devolve o que a API escreveu (`descstatus`), nunca
+      // uma tradução nossa da letra. Sem ele, não há o que dizer (I-5).
+      const andamento = andamentoNarravel(veredito.dados);
+      return {
+        ...base,
+        andamento,
+        consultado_em: new Date().toISOString(),
+        entregue: veredito.dados.temRecibo,
+        // Valor REAL cobrado, para registro. Ver ADR-0007: não é o cotado.
+        valor_cobrado_centavos: veredito.dados.valorCentavos,
+        mensagem: andamento
+          ? "diga o andamento com a hora da consulta. NÃO prometa prazo, posição do motoboy nem previsão de chegada — a API não devolve isso."
+          : "a API não disse o andamento. Diga que a Central confirma, sem supor.",
       };
     });
   },

@@ -143,6 +143,61 @@ export async function gravarCotacao(
   await db.query(SQL_GRAVAR_COTACAO, [JSON.stringify(cotacao), id, organizationId]);
 }
 
+/**
+ * Marca o pedido de confirmação e abre a janela de 10 minutos.
+ *
+ * `revision` no WHERE pelo mesmo motivo de sempre: se o cliente corrigiu algo
+ * entre a cotação e o resumo, esta escrita não pode passar por cima — ela
+ * carimbaria como "confirmado" um pedido que mudou.
+ */
+const SQL_PEDIR_CONFIRMACAO = `update public.delivery_requests
+   set confirm_requested_at = now(),
+       confirm_expires_at = now() + ($1 || ' minutes')::interval,
+       updated_at = now()
+ where id = $2 and organization_id = $3 and revision = $4
+   and state = 'AGUARDANDO_CONFIRMACAO'
+returning confirm_requested_at, confirm_expires_at`;
+
+export async function marcarPedidoDeConfirmacao(
+  db: ConsultaDeEntregas,
+  id: string,
+  organizationId: string,
+  revisaoEsperada: number,
+  minutos: number,
+): Promise<{ pedidoEm: string; expiraEm: string } | null> {
+  const { rows } = await db.query(SQL_PEDIR_CONFIRMACAO, [
+    String(minutos),
+    id,
+    organizationId,
+    revisaoEsperada,
+  ]);
+  const l = rows[0];
+  return l ? { pedidoEm: String(l.confirm_requested_at), expiraEm: String(l.confirm_expires_at) } : null;
+}
+
+/**
+ * Grava o código devolvido pelo TEM ENTREGA.
+ *
+ * Só preenche quando ainda está vazio (`tem_entrega_cod is null`): o código é
+ * escrito UMA vez, e uma segunda escrita significaria que duas criações
+ * aconteceram para a mesma solicitação — o que I-2 existe para impedir. Zero
+ * linha aqui é sinal, não ruído.
+ */
+const SQL_GRAVAR_COD = `update public.delivery_requests
+   set tem_entrega_cod = $1, updated_at = now()
+ where id = $2 and organization_id = $3 and tem_entrega_cod is null
+returning tem_entrega_cod`;
+
+export async function gravarCodigoDaEntrega(
+  db: ConsultaDeEntregas,
+  id: string,
+  organizationId: string,
+  cod: string,
+): Promise<boolean> {
+  const { rows } = await db.query(SQL_GRAVAR_COD, [cod, id, organizationId]);
+  return rows.length > 0;
+}
+
 export interface EntregaDaConta {
   readonly seq: number;
   readonly refCode: string;

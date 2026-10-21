@@ -19,7 +19,7 @@ import {
   lerConsultar,
   lerConsultarValores,
   lerSolicitar,
-  statusEhNarravel,
+  andamentoNarravel,
   valorEmCentavos,
 } from "./respostas";
 
@@ -137,25 +137,49 @@ describe("veredito de solicitar (SPEC-03 §7, ADR-0006)", () => {
   });
 });
 
-describe("veredito de consultar (SPEC-03 §7)", () => {
-  const resposta = (codigo: string, status = "C") =>
-    JSON.stringify({ msg: ["OK"], dados: { codigo, status, data_recibo: "", hora_recibo: "" } });
+describe("veredito de consultar — resposta REAL da Jura (21/10/2026)", () => {
+  /**
+   * Transcrição literal do `consultar` do código 1253243, cuja situação no
+   * painel é "Solicitado". É a primeira resposta de sucesso que o módulo viu.
+   */
+  const REAL =
+    '{"msg":["OK"],"dados":{"codigo":"1253243","descricao":"ENTREGA DELIVERY","status":"A",' +
+    '"descstatus":"Solicitado","origem":"ORIGEM","destino":"DESTINO","notas":"001",' +
+    '"observacao":null,"data_cadastro":"2026-10-19","hora_cadastro":"17:24:29","cliente":"23",' +
+    '"responsavel_coleta":"R","responsavel_entrega":"R","endereco_coleta":"RUA X, 1 - B , C - CE, BRAZIL",' +
+    '"endereco_entrega":"RUA Y, 2, B, C, CEARA, BRAZIL","veiculo":"M","data_recibo":null,' +
+    '"hora_recibo":null,"valor":"9.990","km":"3.800","motoboy":null,"nomemotoboy":null,' +
+    '"lat_coleta":"-3.74","long_coleta":"-38.49","lat_entrega":"-3.72","long_entrega":"-38.48"}}';
 
-  it("leitura válida quando o código devolvido bate com o consultado", () => {
-    const veredito = lerConsultar(resposta("1699"), "1699");
-    expect(veredito).toMatchObject({ tipo: "ok", dados: { codigo: "1699", statusCru: "C" } });
+  it("⭐ o valor de TRÊS casas é lido — o parser antigo o recusava", () => {
+    const v = lerConsultar(REAL, "1253243");
+    expect(v.tipo).toBe("ok");
+    if (v.tipo !== "ok") return;
+    // R$ 9,99 — o mesmo que o painel mostra para esta entrega.
+    expect(v.dados.valorCentavos).toBe(999);
+    expect(v.dados.km).toBeCloseTo(3.8, 3);
+  });
+
+  it("⭐ a API diz o status POR EXTENSO, e é isso que a agente repassa", () => {
+    const v = lerConsultar(REAL, "1253243");
+    if (v.tipo !== "ok") throw new Error("esperava ok");
+
+    expect(v.dados.statusCru).toBe("A");
+    expect(v.dados.statusPorExtenso).toBe("Solicitado");
+    expect(andamentoNarravel(v.dados)).toBe("Solicitado");
+  });
+
+  it("⭐ sem `descstatus`, não há o que narrar — a letra sozinha não vira frase", () => {
+    const semDesc = REAL.replace('"descstatus":"Solicitado",', "");
+    const v = lerConsultar(semDesc, "1253243");
+    if (v.tipo !== "ok") throw new Error("esperava ok");
+
+    expect(v.dados.statusCru).toBe("A");
+    expect(andamentoNarravel(v.dados)).toBeNull();
   });
 
   it("T-27: código devolvido diferente do consultado é descartado", () => {
-    const veredito = lerConsultar(resposta("1700"), "1699");
-    expect(veredito.tipo).toBe("nao_entendido");
-  });
-
-  it("T-28: nenhum status vira frase ao cliente — inclusive o C do exemplo", () => {
-    for (const status of ["C", "A", "E", "P", "", "QUALQUER"]) {
-      expect(statusEhNarravel(status), status).toBe(false);
-    }
-    expect(statusEhNarravel(null)).toBe(false);
+    expect(lerConsultar(REAL, "9999999").tipo).toBe("nao_entendido");
   });
 
   it("T-34: o erro medido na sondagem não vira leitura válida", () => {
@@ -163,12 +187,17 @@ describe("veredito de consultar (SPEC-03 §7)", () => {
   });
 
   it("recibo só é verdadeiro com data E hora", () => {
-    const comRecibo = JSON.stringify({
-      msg: ["OK"],
-      dados: { codigo: "1", status: "C", data_recibo: "2026-10-20", hora_recibo: "13:00:00" },
-    });
-    expect(lerConsultar(comRecibo, "1")).toMatchObject({ dados: { temRecibo: true } });
-    expect(lerConsultar(resposta("1"), "1")).toMatchObject({ dados: { temRecibo: false } });
+    const comRecibo = REAL.replace('"data_recibo":null,"hora_recibo":null', '"data_recibo":"2026-10-20","hora_recibo":"13:00:00"');
+    expect(lerConsultar(comRecibo, "1253243")).toMatchObject({ dados: { temRecibo: true } });
+    expect(lerConsultar(REAL, "1253243")).toMatchObject({ dados: { temRecibo: false } });
+  });
+
+  it("o nome do entregador vem quando atribuído; posição e prazo a API não dá", () => {
+    expect(lerConsultar(REAL, "1253243")).toMatchObject({ dados: { nomeDoMotoboy: null } });
+    const comMotoboy = REAL.replace('"nomemotoboy":null', '"nomemotoboy":"Carlos"');
+    expect(lerConsultar(comMotoboy, "1253243")).toMatchObject({ dados: { nomeDoMotoboy: "Carlos" } });
+    // A resposta inteira não traz previsão nem posição — nada a prometer.
+    expect(REAL).not.toContain("previsao");
   });
 });
 
@@ -252,6 +281,8 @@ describe("veredito de consultar_valores (medido na instância da Jura, 21/10/202
   });
 
   it("valor em centavos não passa por float", () => {
+    expect(valorEmCentavos("9.990")).toBe(999); // o formato REAL do `consultar`
+    expect(valorEmCentavos("3.800")).toBe(380);
     expect(valorEmCentavos("1.00")).toBe(100);
     expect(valorEmCentavos("0.07")).toBe(7); // parseFloat*100 daria 7.000000000000001
     expect(valorEmCentavos("15.5")).toBe(1550);

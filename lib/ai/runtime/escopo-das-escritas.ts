@@ -111,6 +111,11 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
   // ganhar um `_id` no argumento sem ninguém decidir de quem ele é.
   crm_entregas_rascunhar: {},
   crm_entregas_cotar: {},
+  crm_entregas_pedir_confirmacao: {},
+  // `mensagem_do_cliente` é TEXTO, não identificador: não há dono a conferir.
+  // É de propósito que a tool receba o texto cru — quem decide se aquilo foi um
+  // SIM é o código, nunca o modelo (I-1).
+  crm_entregas_confirmar: {},
 };
 
 export type VereditoDaEscrita =
