@@ -35,6 +35,19 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
       "continua no sistema mesmo sem este módulo. Toda instalação anterior a esta versão " +
       "continua com Comandas ligada.",
   },
+  {
+    // As quatro tabelas nascem SÓ onde o módulo é instalado (ADR-0002 D2/D3,
+    // emendada pela ADR-0005). Sem esta linha, `service.ts` recusa o slug com
+    // `extension_module_unknown` e a provisionadora no banco fica inalcançável —
+    // foi o que aconteceu com a comanda no #1907.
+    slug: "entregas",
+    nome: "Entregas (motoboy)",
+    descricao:
+      "Pedido de entrega por WhatsApp para transportadora que opera no TEM ENTREGA: o cliente " +
+      "pede pela conversa e a entrega é criada no sistema da transportadora, sem ele abrir a " +
+      "plataforma. A capacidade nasce desligada e cada conta começa em observação. " +
+      "Exige credencial do TEM ENTREGA por conta; sem ela o módulo não faz nada.",
+  },
 ];
 
 export function moduloDoCatalogo(slug: string): ModuloCatalogo | undefined {
