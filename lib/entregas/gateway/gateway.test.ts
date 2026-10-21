@@ -237,11 +237,14 @@ describe("veredito de consultar_valores (medido na instância da Jura, 21/10/202
     const longo = lerConsultarValores(TRAJETO_LONGO);
     if (curto.tipo !== "ok" || longo.tipo !== "ok") throw new Error("esperava ok nos dois");
 
-    // 2,14 km e 16,58 km devolvem o MESMO valor na instância da Jura: a tabela
-    // de preços não está configurada. O código lê o que a API manda; quem
-    // precisa agir é a Jura. Este caso existe para que a descoberta não se
-    // perca — se um dia a tabela for configurada, ele fica vermelho e alguém
-    // relê este comentário.
+    // 2,14 km e 16,58 km devolvem o MESMO valor. O que está medido é só isso.
+    // A leitura provável [Hip] é que a conta foi cedida para TESTE e não carrega
+    // a tabela de preços real — o que foi exercitado é uma conta (`clienteid`),
+    // não a instância, e ninguém mediu se o preço é por conta, rota ou instância.
+    // O código lê o que a API manda e está certo nos dois mundos. Este caso
+    // existe para a descoberta não se perder: no dia em que a conta passar a ter
+    // preço de verdade ele fica VERMELHO, e quem o consertar lê este comentário
+    // antes de mostrar valor a cliente real.
     expect(longo.dados.km).toBeGreaterThan(curto.dados.km * 5);
     expect(itemDoVeiculo(longo.dados, "M")?.valorCentavos).toBe(
       itemDoVeiculo(curto.dados, "M")?.valorCentavos,

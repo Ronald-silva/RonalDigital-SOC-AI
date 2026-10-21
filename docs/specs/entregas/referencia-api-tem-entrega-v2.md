@@ -272,13 +272,30 @@ emitida. Por isso `km <= 0` é **recusa** no Gateway (SPEC-03 §7), não aviso.
 | Aldeota → Caucaia | 16,58 | R$ 1,00 |
 | Endereços inventados | 0 | R$ 1,00 |
 
-Os três veículos devolvem o mesmo valor em todos os casos. **A tabela de preços
-da instância da Jura não está configurada**, ou está num piso de R$ 1,00.
+Os três veículos devolvem o mesmo valor em todos os casos. O que está **medido**
+é só isto: o valor não varia com a distância, não varia por veículo, e vale
+R$ 1,00.
 
-Isto **não é defeito do nosso código** e não se conserta aqui: o Gateway lê o que
-a API manda. Quem precisa agir é a Jura. Enquanto estiver assim, qualquer valor
-mostrado a um cliente estaria errado — e é por isso que a decisão de ligar o
-preço na conversa depende desta pendência, não só do código.
+**A explicação mais provável é \[Hip\], não fato:** a conta foi cedida pela Jura
+**para teste**, e uma conta de teste normalmente não carrega a tabela de preços
+real. A primeira versão deste parágrafo afirmava que "a tabela da instância não
+está configurada" — isso é inferência vestida de medição, e nem sequer é a
+inferência certa: o que foi exercitado é **uma conta** (`clienteid`), não a
+instância. Se o preço é por conta, por rota ou por instância, ninguém mediu.
+
+**O que fecha:** uma cotação com a conta de um cliente real da Jura, ou a Jura
+dizendo qual tabela essa conta usa.
+
+**A consequência que vale independente da causa:** nenhum valor vindo desta conta
+pode ser mostrado a um cliente real. Confirmar que a conta em uso tem preço de
+verdade é **condição para ligar o preço na conversa** — um gate de entrada em
+produção, não um detalhe de implementação.
+
+**E a pergunta de risco que isto abre:** se a conta de teste vive dentro da
+instância de **produção** da Jura, um `solicitar` com ela pode gerar entrega e
+despacho reais. Antes de qualquer teste de criação, a Jura precisa dizer se esta
+conta é isolada ou se ela aciona a operação de verdade. Enquanto não disser,
+`solicitar` não é exercitado (SPEC-03 §10, regra 2).
 
 ## 8. Ambiente de demonstração
 
