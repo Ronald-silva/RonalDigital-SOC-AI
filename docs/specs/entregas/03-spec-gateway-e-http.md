@@ -78,12 +78,15 @@ Content-Type: application/x-www-form-urlencoded
 {"header":{"empresaid":"…","clienteid":"…","requisicao":"…"},"dados":{…}}
 ```
 
-- **O corpo é JSON cru sob `Content-Type` de formulário**, exatamente como a
-  documentação descreve (referência §1). Não "consertamos" para
-  `application/json`: se o servidor espera formulário e recebe JSON declarado como
-  JSON, o corpo pode chegar vazio do outro lado, e o modo de falha é silencioso.
-  Saber se ele aceita os dois é \[NC\], e fecha por sondagem — **com registro**,
-  nunca por dedução.
+- **O corpo é JSON cru**, e isso agora é \[Obs\], não \[Doc\] (referência §7.1). O
+  servidor lê o **corpo cru** e faz `json_decode`: medido, `application/json` e
+  `application/x-www-form-urlencoded` dão resposta **idêntica**, e o cabeçalho não é
+  consultado. Mandamos `application/x-www-form-urlencoded` por ser o que a
+  documentação declara, mas o que importa é o corpo.
+- **O corpo nunca vai em campo de formulário.** Medido: `json=…`, `data=…` e campos
+  planos (`empresaid=…&clienteid=…`) são recusados com `JSON_ERROR_SYNTAX`. É um
+  erro fácil de cometer com qualquer cliente HTTP que serialize formulário por
+  padrão — e a cerca T-20 existe por isso.
 - **Nada de corpo que o campo não declare.** `dados` leva só os campos da operação
   (referência §3 a §5). Campo vazio não vai como `null`: vai como string vazia ou
   não vai, no molde dos exemplos.
@@ -118,6 +121,18 @@ se criou" em vez de "não criou".
 
 Nenhuma resposta vira fato por ter devolvido HTTP 200. Cada uma passa por um Zod, e
 o que não casa **não é interpretado**.
+
+**E HTTP 200 não quer dizer nada aqui — isto é \[Obs\], não suposição.** Na sondagem
+de 20/10/2026, **todas** as respostas vieram com HTTP 200, inclusive as de erro
+(referência §7.1). O envelope é o mesmo nos dois casos: `{"msg":[…]}`. Quem decide é
+`msg`, nunca o código HTTP. Um Gateway que tratasse `response.ok` como sucesso
+daria "entrega criada" para `{"msg":["Chave da empresa invalida!"]}`.
+
+**O envelope do erro está medido; o significado de cada erro, não.** Sabemos que
+erro chega como `msg` com texto diferente de `"OK"`. Não sabemos se um erro de
+**negócio** no `solicitar` (saldo, endereço recusado) usa o mesmo envelope, e nem
+se ele ocorre antes ou depois de a entrega ser criada. Por isso a regra de
+`REJEITADO` abaixo continua fechada.
 
 ### `solicitar`
 
@@ -177,6 +192,15 @@ antes disso.**
 - `response_redacted` guarda o corpo da resposta **sem cabeçalhos** e com os campos
   de pessoa (`responsavel_coleta`, `responsavel_entrega`, `endereco_coleta`,
   `endereco_entrega`) substituídos por marca de tamanho, nunca pelo texto.
+- **A redação é aplicada à RESPOSTA, não só ao que sai — e isto saiu de uma
+  medição, não de zelo.** Quando o corpo não é JSON válido, a API **devolve o corpo
+  inteiro de volta** dentro de `msg`, percent-encoded (referência §7.2). Numa chamada
+  real esse corpo contém `empresaid` e `clienteid` em texto claro: **a resposta de
+  erro da API carrega as nossas credenciais**, e `response_redacted` grava resposta.
+  Então, antes de qualquer gravação ou log, o valor das duas chaves é procurado no
+  corpo recebido — inclusive percent-encoded — e substituído. Um bug nosso que gere
+  JSON malformado basta para disparar esse caminho, então ele não é hipotético.
+  Vigiado por T-33.
 - Credencial não aparece em lugar nenhum: nem em `request_hash` (§5), nem em log,
   nem em mensagem de erro, nem em breadcrumb do Sentry.
 - Erro de rede e timeout são registrados como `outcome` `timeout`/`erro` com
@@ -204,6 +228,9 @@ malformado, que é justamente onde esta spec decide.
 | T-30 | `request_hash` não muda quando só a credencial muda, e muda quando um campo de `dados` muda | §5 |
 | T-31 | `response_redacted` não contém nome nem endereço do payload enviado | P-10 |
 | T-32 | Duas tentativas de `consultar` têm `attempt_id` diferentes e quatro linhas no registro | §6 |
+| T-33 | Resposta que ecoa o corpo com as credenciais não grava credencial em `response_redacted`, nem em texto claro nem percent-encoded | **P-10**, §8 |
+| T-34 | Resposta `{"msg":["Chave da empresa invalida!"]}` com **HTTP 200** não vira sucesso em nenhuma das três operações | §7 |
+| T-35 | O fake que responde corpo em campo de formulário (`json=…`) prova que o Gateway nunca serializa assim | §5 |
 
 ## 10. A sondagem do ambiente de demonstração
 
@@ -219,24 +246,40 @@ produto**, e obedece a três regras:
 3. **Toda resposta vira linha de \[Obs\] na referência**, com data e corpo redigido.
    O que a sondagem não alcançar continua \[NC\], escrito como \[NC\].
 
-| O que a sondagem fecha | Vira |
+**Primeira rodada feita em 20/10/2026** (referência §7): nove chamadas de leitura,
+nenhum `solicitar`. Ela fechou quatro itens e esbarrou num bloqueio.
+
+| O que a sondagem fecha | Estado |
 | --- | --- |
-| Formato do retorno de `consultar_valores` | O esquema Zod de §7 e o preço no piloto |
-| Qual par de chaves de teste está ativo | Uma linha de \[Obs\] na referência §2 |
-| Código HTTP e corpo de sucesso e de erro | A distinção entre `REJEITADO` e `INCERTO` |
-| Se `application/json` também é aceito | §5 |
-| Tempo real de resposta | O timeout de §6 |
+| Se `application/json` também é aceito | **Fechado \[Obs\]**: o cabeçalho é ignorado, o corpo cru é que vale (§5) |
+| Código HTTP de sucesso e de erro | **Fechado \[Obs\]**: sempre 200; quem decide é `msg` (§7) |
+| Envelope do erro | **Fechado \[Obs\]**: `{"msg":["<texto>"]}`, o mesmo do sucesso |
+| Tempo real de resposta | **Fechado \[Obs\]**: 0,21 s a 0,33 s; o timeout de 15 s tem folga (§6) |
+| Qual par de chaves de teste está ativo | **Bloqueado**: os três pares publicados devolvem `Chave da empresa invalida!` |
+| Formato do retorno de `consultar_valores` | **Bloqueado pelo item acima** — e é o que decide o piloto |
+| Valores reais de `status` | Bloqueado pelo mesmo |
+| Tipo de `cod` na resposta real | Bloqueado pelo mesmo |
+
+**O bloqueio é de chave, não de contrato.** A sondagem provou que o endereço
+responde, que o corpo é interpretado e que a validação roda; o que falta é uma
+`empresaid` válida. Sem ela, nenhuma sondagem futura avança um milímetro — pedir a
+chave à Unionsystem é o caminho crítico do Estágio 2.
 
 ## 11. Pendências desta spec
 
 | Item | Fecha por |
 | --- | --- |
-| \[NC\] Retorno de `consultar_valores` — sem ele não há preço | Sondagem, ou pergunta à Unionsystem |
-| \[NC\] Formato do erro: enquanto for desconhecido, `REJEITADO` não é alcançável | Sondagem; a transição entra por ADR |
-| \[NC\] Significado e lista de `status` | Pergunta 4 à Unionsystem |
+| **\[NC\] Uma `empresaid` válida para o ambiente de demonstração** | **Unionsystem. É o caminho crítico: os três pares publicados estão recusados, e sem chave nenhum outro item desta tabela avança** |
+| \[NC\] Retorno de `consultar_valores` — sem ele não há preço | Sondagem, assim que houver chave válida |
+| \[NC\] Se o erro de NEGÓCIO usa o mesmo envelope do erro de chave, e se ocorre antes ou depois de criar a entrega | Sondagem; enquanto não fechar, `REJEITADO` não é alcançável e a transição entra por ADR |
+| \[NC\] Significado e lista de `status` | Pergunta 4 à Unionsystem, ou sondagem com chave válida |
 | \[NC\] O que escrever em `data_entrega`/`hora_entrega` para entrega imediata | Pergunta 2 à Unionsystem |
 | \[NC\] Se `solicitar` debita saldo e qual o erro de saldo insuficiente | Pergunta 3 à Unionsystem |
 | \[NC\] Base de produção | Unionsystem; o piloto roda em demonstração até lá |
-| \[NC\] Tipo de `cod` na resposta real | Sondagem |
-| \[Proj\] Timeout de 15 s e 2 tentativas nas leituras | Revisar com a mediana medida na sondagem |
+| \[NC\] Tipo de `cod` na resposta real | Sondagem com chave válida |
 | \[NC\] Limite de requisições da API | Unionsystem; hoje o módulo não paraleliza chamadas |
+
+**Fechados pela sondagem de 20/10/2026 \[Obs\]**, e por isso fora da tabela: o
+encoding (corpo cru, cabeçalho ignorado), o código HTTP (sempre 200, inclusive em
+erro), o envelope do erro, e o tempo de resposta — que confirmou o timeout de 15 s
+como folgado, então ele deixa de ser \[Proj\] a revisar.

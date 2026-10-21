@@ -162,7 +162,68 @@ SPEC-00 §5 já previu: **piloto sem preço ao cliente, a Central cria**. A SPEC
 | O que escrever em `data_entrega`/`hora_entrega` para entrega imediata | \[NC\] | Pergunta 2 à Unionsystem |
 | Se o corpo também é aceito como `application/json` | \[NC\] | Trocar por conta própria arrisca corpo vazio do outro lado |
 
-## 7. Ambiente de demonstração
+## 7. Medições \[Obs\] — sondagem de 20/10/2026
+
+Nove chamadas ao ambiente de demonstração, todas **somente de leitura**
+(`consultar_valores` e `consultar`). Nenhum `solicitar` foi chamado: nada foi
+criado no sistema da Unionsystem. Autorizada pelo dono do projeto.
+
+### 7.1 O que ficou provado
+
+| Medição | Resultado | Vira |
+| --- | --- | --- |
+| **Erro vem com HTTP 200** | Todas as nove respostas, inclusive as de erro, vieram `HTTP 200` | **O código HTTP não é o sinal de sucesso.** O veredito é `msg` |
+| **Envelope do erro** | `{"msg":["<texto do erro>"]}` — mesmo envelope do sucesso, com outro conteúdo | Fecha o \[NC\] "formato do erro" no que diz respeito ao envelope |
+| **`Content-Type` é irrelevante** | `application/json` e `application/x-www-form-urlencoded` deram resposta **idêntica** | O servidor lê o **corpo cru** e faz `json_decode`. O cabeçalho não é consultado |
+| **Corpo em campo de formulário quebra** | `json=…`, `data=…` e campos planos (`empresaid=…&clienteid=…`) devolveram `JSON_ERROR_SYNTAX` | Confirma a regra da SPEC-03 §5: o corpo vai **cru**, nunca em campo de formulário |
+| **Tempo de resposta** | 0,21 s a 0,33 s em nove chamadas | O timeout de 15 s da SPEC-03 §6 tem folga larga |
+| **Ordem da validação** | A chave da empresa é conferida **antes** da operação e antes de `dados`: corpo sem `header` nenhum e `requisicao` inexistente deram a mesma mensagem | O erro de chave não prova nada sobre o resto do corpo |
+| `Content-Type` da resposta | `application/json` | — |
+
+### 7.2 A descoberta que muda a regra de redação (P-10)
+
+Quando o corpo não é JSON válido, a resposta de erro **devolve o corpo inteiro de
+volta**, percent-encoded, dentro de `msg`:
+
+```
+{"msg":["Nao conseguimos processar os dados do Body. Mensagem:  - JSON_ERROR_SYNTAX:
+ Erro de sintaxe, JSON malformado - Body: empresaid=0fc0c…&clienteid=907d5…&requisicao=…"]}
+```
+
+Numa chamada real, o corpo contém `empresaid` e `clienteid` em texto claro. Então
+**a resposta de erro da API pode conter as nossas credenciais** — e `response_redacted`
+grava resposta. Um bug nosso que gere JSON malformado basta para que a credencial
+vá parar no registro, que é exatamente o que P-10 proíbe.
+
+A regra que sai daqui está na SPEC-03 §8: a redação é aplicada **à resposta
+também**, não só ao que sai. O valor das chaves é procurado e substituído no corpo
+recebido antes de qualquer gravação ou log.
+
+### 7.3 O que a sondagem **não** conseguiu, e por quê
+
+**Nenhuma das três chaves publicadas na documentação funciona.** Os três pares da
+§2 — e um cruzamento entre eles — devolveram a mesma mensagem:
+
+```
+{"msg":["Chave da empresa invalida!"]}
+```
+
+O mesmo valeu para `consultar` e para `consultar_valores`. Como a §7.1 mostra que o
+corpo foi **lido e interpretado corretamente** (um corpo malformado dá outra
+mensagem, bem diferente), a conclusão é que as chaves foram de fato lidas e
+recusadas: elas estão expiradas, rotacionadas ou nunca valeram neste ambiente.
+
+**Portanto continuam \[NC\], e só fecham com uma chave válida:**
+
+- o formato do retorno de `consultar_valores` (o campo do valor, a unidade, o
+  separador decimal, se vem distância) — o item que decide o piloto;
+- o retorno de sucesso real de `consultar`, com os valores de `status` que o
+  ambiente produz;
+- o tipo de `cod` na resposta real de `solicitar`;
+- se um erro de negócio (saldo, endereço inválido) usa o mesmo envelope do erro de
+  chave.
+
+## 8. Ambiente de demonstração
 
 `https://demo.tementrega.com.br` — painel com empresa, usuário e senha `demo`,
 segundo a documentação \[Doc\]. É onde se confere se uma entrega criada pela API
