@@ -44,7 +44,8 @@ retorno ninguém documentou.
 | --- | --- |
 | `lib/entregas/gateway/transporte.ts` | A única função que faz `fetch`. Ninguém mais no módulo chama a rede |
 | `lib/entregas/gateway/corpo.ts` | Monta o envelope e serializa; o lugar onde a esquisitice do encoding vive |
-| `lib/entregas/gateway/respostas.ts` | Os esquemas Zod por operação e o veredito fail-closed |
+| `lib/entregas/gateway/respostas.ts` | O veredito fail-closed por operação, e `estadoAposSolicitar`, onde `REJEITADO` é inalcançável de propósito |
+| `lib/entregas/gateway/redacao.ts` | A redação de §8, aplicada à resposta antes de qualquer gravação. Módulo próprio porque o transporte e o registro o usam, e porque a regra nasceu de uma medição (referência §7.2), não de um palpite |
 | `lib/entregas/gateway/registro.ts` | As duas linhas de `delivery_api_calls`, `requested` e `finished` |
 | `lib/entregas/credenciais.ts` | Resolve o par de chaves da conta, decifrando com `fn_encrypt_oauth` |
 
