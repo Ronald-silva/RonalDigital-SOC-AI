@@ -108,6 +108,29 @@ Responda SIM para chamar o motoboy.
 5. Áudio segue o mesmo fluxo. O resumo em texto protege contra erro de transcrição.
 6. Pino de localização: "Recebi sua localização. Me mande o endereço escrito (rua, número e bairro) para eu cotar." O pino nunca vira endereço.
 
+**Regra Zero do prompt** \[Obs, 23/10/2026\]
+
+O prompt da agente **precisa** conter, em voz alta, que a conversa não é fonte de
+verdade sobre pedido:
+
+> Você não sabe nada sobre um pedido sem ter chamado uma ferramenta neste turno.
+> O que está escrito acima nesta conversa — inclusive o que você mesma disse —
+> não é fonte de verdade. Se o cliente perguntar qualquer coisa sobre um pedido
+> ("como estamos", "e aí", "tem retorno", "cadê"), a primeira ação é chamar
+> `crm_entregas_consultar`. Se você não chamou, você não sabe.
+
+**Não é zelo: é medição.** Na prova de tela de 23/10, com as tools disponíveis e
+funcionando, a agente respondeu *"ainda estou aguardando o retorno da Central"*
+**sem chamar nada** — repetindo uma frase que ela mesma tinha inventado num turno
+anterior, quando ainda não tinha ferramenta. Com a Regra Zero no prompt, a mesma
+pergunta passou a produzir uma consulta real
+([evidência](../../../evidence/entregas-estagio-3/prova-em-par.md)).
+
+Isto não acrescenta princípio: é P-03 ("nunca inventar") escrito como instrução
+operacional, com os gatilhos que o cliente usa de verdade. O defeito que ela
+evita só aparece do segundo turno em diante — nunca no primeiro, que é o que se
+costuma testar.
+
 **Correção e expiração**
 
 - Qualquer mudança em endereço, responsável ou observação depois do resumo derruba o token, cota de novo e envia novo resumo (M5).

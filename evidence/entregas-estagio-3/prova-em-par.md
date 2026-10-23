@@ -104,11 +104,60 @@ Busca por qualquer pedaço das duas chaves em `response_redacted` e
 `request_hash`: **nenhuma ocorrência**. A redação de P-10 funciona contra a
 resposta real.
 
+## Causa 3 — o modelo lia a própria fala como fato
+
+Com a imagem certa e o filtro consertado, a agente **ainda** não chamava
+ferramenta. Perguntada *"Como estamos?"*, respondeu:
+
+> *"Ainda estou aguardando o retorno da Central sobre o valor da entrega."*
+
+Nenhuma chamada saiu. Ela estava **repetindo a história que inventou** quando
+não tinha ferramenta — tratando o histórico da conversa, inclusive a própria
+fala, como fonte de verdade.
+
+Isto é um defeito de produção, não de teste: um cliente perguntando o andamento
+receberia um status inventado, que é o que P-03 proíbe por nome.
+
+### O conserto: a Regra Zero no prompt
+
+A versão 1 do prompt dizia *o que fazer*. A versão 2 ataca a causa:
+
+> **VOCÊ NÃO SABE NADA SOBRE UM PEDIDO SEM TER CHAMADO UMA FERRAMENTA NESTE
+> TURNO.** O que está escrito acima nesta conversa — inclusive o que VOCÊ mesma
+> disse — não é fonte de verdade. Se o cliente perguntar qualquer coisa sobre um
+> pedido ("como estamos", "e aí", "tem retorno", "cadê"), sua PRIMEIRA ação é
+> chamar `crm_entregas_consultar`. Se você não chamou, você não sabe.
+
+### O par fechando, com o mesmo texto que falhou
+
+Mesma pergunta, versão 2 publicada:
+
+> *"Ronald, consultei agora mesmo aqui no sistema da transportadora: seu pedido
+> **SOC-0001** consta registrado, mas o andamento dele é confirmado pela Central."*
+
+**A prova é por eliminação.** `SOC-0001` aparece em UMA mensagem da conversa — a
+própria resposta da agente. O código existe só na linha de `delivery_requests`
+criada pela chamada direta, e **nunca foi dito na conversa**. O modelo não tinha
+de onde tirá-lo senão da ferramenta.
+
+E a resposta está correta nos dois pontos: o pedido está em `RASCUNHO` sem código
+do TEM ENTREGA, então existe e não tem andamento a contar. Nenhum valor, nenhum
+prazo, nenhum status inventado.
+
+| Versão do prompt | Resposta à mesma pergunta |
+| --- | --- |
+| 1 | "Ainda estou aguardando o retorno da Central" — **da memória** |
+| 2 | "Consultei agora mesmo" — **da ferramenta** |
+
+**A lição generaliza para qualquer agente com ferramenta:** um modelo que lê a
+própria fala como fato vira contador de histórias, e o defeito só aparece no
+segundo ou terceiro turno — nunca no primeiro, que é o que se costuma testar.
+
 ## O que esta prova NÃO cobre
 
 - **`confirmar` não foi exercitado pela ponta**: a conta está em `observacao`, e
   nesse modo ele não chama `solicitar` por projeto (P-08). Criar entrega de
   verdade gasta saldo real e põe motoboy na rua — depende de combinar com a Jura.
-- **A conversa pela tela ainda não refez o caminho completo** depois do conserto:
-  o histórico dela carrega as invenções de quando a agente não tinha ferramenta,
-  e o modelo segue a própria história. Uma conversa nova é o próximo passo.
+- **A cadeia de PEDIDO NOVO pela tela** — `rascunhar` → `cotar` → resumo → SIM.
+  Ela está provada pela chamada direta (acima), e pela conversa só o `consultar`
+  fechou o par. Falta o ciclo completo numa conversa.
