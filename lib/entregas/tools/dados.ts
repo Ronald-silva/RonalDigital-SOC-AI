@@ -67,6 +67,44 @@ export async function nomeDoContato(
   return typeof nome === "string" && nome.trim() !== "" ? nome.trim() : null;
 }
 
+/**
+ * Já existe uma passagem para humano pendente nesta conversa?
+ *
+ * ─── Por que esta pergunta existe ───────────────────────────────────────────
+ *
+ * MEDIDO em 23/10/2026, na prova de tela: um contato NÃO CADASTRADO mandou
+ * mensagem, a tool respondeu "avise e transfira", o modelo transferiu — e
+ * repetiu a cada mensagem seguinte. Dois handoffs e três itens na Central em
+ * dez minutos, para o mesmo contato e o mesmo motivo.
+ *
+ * O laço fecha porque ninguém assume, o atendimento volta ao automático, e a
+ * próxima mensagem recomeça tudo. E ele é infinito por construção: **um contato
+ * não cadastrado nunca se cadastra conversando**.
+ *
+ * O custo não é só ruído: o cliente recebe "alguém vai te ajudar" repetidas
+ * vezes e ninguém vem.
+ *
+ * `open` e `ack` contam como pendente — `ack` quer dizer que alguém VIU, não
+ * que resolveu. Só `resolved` libera uma transferência nova.
+ */
+const SQL_HANDOFF_PENDENTE = `select 1
+  from public.agent_inbox_items
+ where organization_id = $1
+   and kind = 'handoff'
+   and ref_kind = 'conversation'
+   and ref_id = $2::uuid
+   and status in ('open', 'ack')
+ limit 1`;
+
+export async function handoffPendenteDaConversa(
+  db: ConsultaDeEntregas,
+  organizationId: string,
+  conversationId: string,
+): Promise<boolean> {
+  const { rows } = await db.query(SQL_HANDOFF_PENDENTE, [organizationId, conversationId]);
+  return rows.length > 0;
+}
+
 export interface SolicitacaoEmMontagem {
   readonly id: string;
   readonly seq: number;

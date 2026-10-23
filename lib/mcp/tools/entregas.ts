@@ -38,6 +38,7 @@ import { valorParaOCliente } from "@/lib/entregas/tools/dinheiro";
 import { criarRascunho } from "@/lib/entregas/rascunho";
 import {
   conversaAbertaDoContato,
+  handoffPendenteDaConversa,
   entregaDaConta,
   entregasDaConta,
   gravarCotacao,
@@ -92,18 +93,48 @@ async function contexto(ctx: McpContext, rotulo: string) {
   const conta = await comModulo(rotulo, () =>
     resolverContaDoContato(db, ctx.organizationId, ctx.contatoDoTurno!),
   );
-  if (!conta) return { ok: false as const, motivo: "nao_autorizado" };
+  if (!conta) {
+    // Antes de mandar transferir, pergunta se JÁ transferiu. Sem isso, cada
+    // mensagem de um contato não cadastrado vira um handoff novo — medido.
+    const conversa = await conversaAbertaDoContato(db, ctx.organizationId, ctx.contatoDoTurno);
+    const jaAvisado =
+      conversa === null
+        ? false
+        : await comModulo(rotulo, () =>
+            handoffPendenteDaConversa(db, ctx.organizationId, conversa),
+          );
+    return { ok: false as const, motivo: "nao_autorizado", jaAvisado };
+  }
   return { ok: true as const, db, conta, contactId: ctx.contatoDoTurno };
 }
 
 /** A recusa que o modelo lê. Mesma forma nos dois motivos, de propósito. */
-const NAO_AUTORIZADO = {
-  permitido: false,
-  motivo: "nao_autorizado",
-  mensagem:
-    "este número não está cadastrado para pedir entregas nesta conta. Avise que a Central vai " +
-    "verificar o cadastro e transfira — não monte pedido nem prometa prazo.",
-} as const;
+/**
+ * A recusa de número não cadastrado, em DUAS versões.
+ *
+ * ⚠️ A primeira dizia "transfira" SEMPRE, e isso produziu um laço medido em
+ * 23/10/2026: contato não cadastrado manda mensagem, a tool manda transferir, o
+ * modelo transfere, ninguém assume, o atendimento volta ao automático — e a
+ * próxima mensagem recomeça. Dois handoffs e três itens na Central em dez
+ * minutos, pelo mesmo motivo.
+ *
+ * O laço é infinito por construção: **um contato não cadastrado nunca se
+ * cadastra conversando**. E o cliente recebe "alguém vai te ajudar" de novo e
+ * de novo, sem ninguém vir.
+ */
+function naoAutorizado(jaTemHandoffPendente: boolean) {
+  return {
+    permitido: false,
+    motivo: "nao_autorizado",
+    ja_avisado: jaTemHandoffPendente,
+    mensagem: jaTemHandoffPendente
+      ? "este número não está cadastrado, e a equipe JÁ FOI avisada sobre este cadastro. Diga " +
+        "que estão providenciando e NÃO transfira de novo — transferir outra vez só repete o " +
+        "aviso para a mesma pessoa."
+      : "este número não está cadastrado para pedir entregas nesta conta. Avise que a Central " +
+        "vai verificar o cadastro e transfira — não monte pedido nem prometa prazo.",
+  } as const;
+}
 
 /* ── rascunhar ─────────────────────────────────────────────────────────────── */
 
@@ -162,7 +193,7 @@ export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
     const base = await contexto(ctx, "entregas_rascunhar_falhou");
-    if (!base.ok) return NAO_AUTORIZADO;
+    if (!base.ok) return naoAutorizado(base.jaAvisado === true);
     const { db, conta, contactId } = base;
 
     const conversationId = await conversaAbertaDoContato(db, ctx.organizationId, contactId);
@@ -275,7 +306,7 @@ export const crmEntregasCotar: McpToolDefinition<typeof cotarShape> = {
   requiresScope: "mcp:write",
   handler: async (_input, ctx) => {
     const base = await contexto(ctx, "entregas_cotar_falhou");
-    if (!base.ok) return NAO_AUTORIZADO;
+    if (!base.ok) return naoAutorizado(base.jaAvisado === true);
     const { db, conta, contactId } = base;
 
     const conversationId = await conversaAbertaDoContato(db, ctx.organizationId, contactId);
@@ -415,7 +446,7 @@ export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
   requiresScope: "mcp:read",
   handler: async (input, ctx) => {
     const base = await contexto(ctx, "entregas_consultar_falhou");
-    if (!base.ok) return NAO_AUTORIZADO;
+    if (!base.ok) return naoAutorizado(base.jaAvisado === true);
     const { db, conta } = base;
 
     return comModulo("entregas_consultar_falhou", async () => {

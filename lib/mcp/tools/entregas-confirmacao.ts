@@ -33,6 +33,7 @@ import {
 } from "@/lib/entregas/tools/confirmacao-amarrada";
 import {
   conversaAbertaDoContato,
+  handoffPendenteDaConversa,
   gravarCodigoDaEntrega,
   marcarPedidoDeConfirmacao,
   solicitacaoEmMontagem,
@@ -60,22 +61,48 @@ async function comModulo<T>(rotulo: string, acao: () => Promise<T>): Promise<T> 
   }
 }
 
-const NAO_AUTORIZADO = {
-  permitido: false,
-  motivo: "nao_autorizado",
-  mensagem:
-    "este número não está cadastrado para pedir entregas nesta conta. Avise que a Central vai " +
-    "verificar o cadastro e transfira — não crie nada.",
-} as const;
+/**
+ * A recusa de número não cadastrado, em DUAS versões.
+ *
+ * ⚠️ A primeira dizia "transfira" SEMPRE, e isso produziu um laço medido em
+ * 23/10/2026: contato não cadastrado manda mensagem, a tool manda transferir, o
+ * modelo transfere, ninguém assume, o atendimento volta ao automático — e a
+ * próxima mensagem recomeça. Dois handoffs e três itens na Central em dez
+ * minutos, pelo mesmo motivo.
+ *
+ * O laço é infinito por construção: **um contato não cadastrado nunca se
+ * cadastra conversando**. E o cliente recebe "alguém vai te ajudar" de novo e
+ * de novo, sem ninguém vir.
+ */
+function naoAutorizado(jaTemHandoffPendente: boolean) {
+  return {
+    permitido: false,
+    motivo: "nao_autorizado",
+    ja_avisado: jaTemHandoffPendente,
+    mensagem: jaTemHandoffPendente
+      ? "este número não está cadastrado, e a equipe JÁ FOI avisada sobre este cadastro. Diga " +
+        "que estão providenciando e NÃO transfira de novo — transferir outra vez só repete o " +
+        "aviso para a mesma pessoa."
+      : "este número não está cadastrado para pedir entregas nesta conta. Avise que a Central " +
+        "vai verificar o cadastro e transfira — não crie nada.",
+  } as const;
+}
 
 /** O pedido em montagem desta conversa, com a conta de quem fala. */
 async function pedidoDaConversa(ctx: McpContext, rotulo: string) {
-  if (!ctx.contatoDoTurno) return { ok: false as const, resposta: NAO_AUTORIZADO };
+  if (!ctx.contatoDoTurno) return { ok: false as const, resposta: naoAutorizado(false) };
   const db = getRequestPool();
   const conta = await comModulo(rotulo, () =>
     resolverContaDoContato(db, ctx.organizationId, ctx.contatoDoTurno!),
   );
-  if (!conta) return { ok: false as const, resposta: NAO_AUTORIZADO };
+  if (!conta) {
+    const conversa = await conversaAbertaDoContato(db, ctx.organizationId, ctx.contatoDoTurno);
+    const jaAvisado =
+      conversa === null
+        ? false
+        : await comModulo(rotulo, () => handoffPendenteDaConversa(db, ctx.organizationId, conversa));
+    return { ok: false as const, resposta: naoAutorizado(jaAvisado) };
+  }
 
   const conversationId = await conversaAbertaDoContato(db, ctx.organizationId, ctx.contatoDoTurno);
   const pedido = conversationId

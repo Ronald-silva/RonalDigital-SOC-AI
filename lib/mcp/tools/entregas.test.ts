@@ -45,7 +45,13 @@ const ctx = (contato: string | undefined = CONTATO) =>
   ({ organizationId: ORG, contatoDoTurno: contato, supabase: {} }) as unknown as McpContext;
 
 /** Linhas de um banco que NÃO decide nada: só devolve o que foi semeado. */
-function bancoComConta(opcoes: { emMontagem?: Record<string, unknown> | null; entrega?: Record<string, unknown> | null } = {}) {
+function bancoComConta(
+  opcoes: {
+    emMontagem?: Record<string, unknown> | null;
+    entrega?: Record<string, unknown> | null;
+    handoffPendente?: boolean;
+  } = {},
+) {
   linhasPorConsulta = (texto, valores = []) => {
     // ⚠️ O INSERT vem PRIMEIRO de propósito: o CTE de `criarRascunho` contém
     // `from public.conversations` dentro de um `exists`, então um fake que
@@ -74,6 +80,7 @@ function bancoComConta(opcoes: { emMontagem?: Record<string, unknown> | null; en
     if (texto.includes("state in") && texto.includes("limit 1")) {
       return opcoes.emMontagem ? [opcoes.emMontagem] : [];
     }
+    if (texto.includes("agent_inbox_items")) return opcoes.handoffPendente ? [{ "?column?": 1 }] : [];
     if (texto.includes("ref_code = $3")) return opcoes.entrega ? [opcoes.entrega] : [];
     return [];
   };
@@ -178,6 +185,60 @@ describe("⭐ a capacidade some com o módulo desligado (SPEC-04 §4)", () => {
       crm_entregas_confirmar: "critico",
       crm_entregas_consultar: "seguro",
     });
+  });
+});
+
+describe("⭐ contato não cadastrado NÃO vira um handoff por mensagem", () => {
+  /** O banco diz: existe contato, mas ele não está ligado a conta nenhuma. */
+  function naoCadastrado(comHandoffPendente: boolean) {
+    linhasPorConsulta = (texto) => {
+      if (texto.includes("delivery_account_contacts")) return []; // não autorizado
+      if (texto.includes("from public.conversations")) return [{ id: "conv-1" }];
+      if (texto.includes("agent_inbox_items")) return comHandoffPendente ? [{ um: 1 }] : [];
+      return [];
+    };
+  }
+
+  it("⭐ PRIMEIRA vez: manda transferir", async () => {
+    naoCadastrado(false);
+    const r = (await crmEntregasRascunhar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.motivo).toBe("nao_autorizado");
+    expect(r.ja_avisado).toBe(false);
+    expect(String(r.mensagem)).toContain("transfira");
+  });
+
+  it("⭐ COM handoff pendente: manda NÃO transferir de novo", async () => {
+    // Medido em 23/10: sem esta distinção, cada mensagem de um contato não
+    // cadastrado virava um handoff novo — dois handoffs e três itens na Central
+    // em dez minutos, pelo mesmo motivo. O laço é infinito por construção:
+    // contato não cadastrado nunca se cadastra conversando.
+    naoCadastrado(true);
+    const r = (await crmEntregasRascunhar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.motivo).toBe("nao_autorizado");
+    expect(r.ja_avisado).toBe(true);
+    expect(String(r.mensagem)).toContain("NÃO transfira de novo");
+    expect(String(r.mensagem)).toContain("JÁ FOI avisada");
+  });
+
+  it("as três tools respeitam a mesma regra", async () => {
+    naoCadastrado(true);
+    for (const tool of [crmEntregasRascunhar, crmEntregasCotar, crmEntregasConsultar]) {
+      const r = (await tool.handler({} as never, ctx())) as Record<string, unknown>;
+      expect(r.ja_avisado, tool.name).toBe(true);
+    }
+  });
+
+  it("sem conversa aberta, não há handoff a consultar — e não trava", async () => {
+    linhasPorConsulta = (texto) => {
+      if (texto.includes("delivery_account_contacts")) return [];
+      return []; // nem conversa, nem handoff
+    };
+    const r = (await crmEntregasRascunhar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.motivo).toBe("nao_autorizado");
+    expect(r.ja_avisado).toBe(false);
   });
 });
 
