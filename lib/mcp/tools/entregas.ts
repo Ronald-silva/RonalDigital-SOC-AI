@@ -34,6 +34,7 @@ import {
 import { canonicalizarPayload, payloadHash, transicionar } from "@/lib/entregas/estados";
 import type { EstadoDeEntrega } from "@/lib/entregas/estados";
 import { lerLimites, tetoEmCentavos } from "@/lib/entregas/limites";
+import { valorParaOCliente } from "@/lib/entregas/tools/dinheiro";
 import { criarRascunho } from "@/lib/entregas/rascunho";
 import {
   conversaAbertaDoContato,
@@ -364,9 +365,21 @@ export const crmEntregasCotar: McpToolDefinition<typeof cotarShape> = {
     const teto = tetoEmCentavos(limites);
     const acimaDoTeto = teto !== null && item.valorCentavos > teto;
 
+    // ⚠️ O VALOR SÓ SAI DAQUI SE A CONTA O DIVULGA — e sai FORMATADO.
+    //
+    // Medido em 23/10/2026: com `valor_centavos: 100` na resposta e proibição
+    // explícita no prompt, a agente disse "Valor: R$ 10,00" ao cliente. Duas
+    // falhas numa frase: vazou o que não podia, e errou a unidade por DEZ.
+    //
+    // Instrução de prompt é mole. O que não pode ser dito não é enviado, e o
+    // que é enviado vai em texto pronto — nunca centavos crus, que o modelo
+    // divide errado.
+    const valor = valorParaOCliente(item.valorCentavos, limites);
+
     return {
       pedido: emMontagem.seq,
-      valor_centavos: item.valorCentavos,
+      ...(valor.texto === null ? {} : { valor: valor.texto }),
+      valor_divulgavel_ao_cliente: valor.divulgavel,
       km: veredito.dados.km,
       cotado_em: cotadoEm,
       acima_do_teto: acimaDoTeto,
@@ -461,8 +474,9 @@ export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
         andamento,
         consultado_em: new Date().toISOString(),
         entregue: veredito.dados.temRecibo,
-        // Valor REAL cobrado, para registro. Ver ADR-0007: não é o cotado.
-        valor_cobrado_centavos: veredito.dados.valorCentavos,
+        // O valor REAL cobrado fica no REGISTRO, não na resposta ao modelo
+        // (ADR-0007 e a medição de 23/10: centavos crus viram preço errado dito
+        // ao cliente). Quem precisa dele é a reconciliação, não a conversa.
         mensagem: andamento
           ? "diga o andamento com a hora da consulta. NÃO prometa prazo, posição do motoboy nem previsão de chegada — a API não devolve isso."
           : "a API não disse o andamento. Diga que a Central confirma, sem supor.",

@@ -214,7 +214,9 @@ describe("⭐ T-50: conta em observação não toca a API (P-08)", () => {
 
     expect(r.criada).toBe(false);
     expect(r.motivo).toBe("conta_em_observacao");
-    expect(r.ficha).toMatchObject({ pedido: 7, ref_code: "SOC-0007", valor_centavos: 1250 });
+    // A ficha vai para a CENTRAL, que é gente — e o valor vai FORMATADO, para
+    // ninguém reconverter. O que não existe mais é o número cru.
+    expect(r.ficha).toMatchObject({ pedido: 7, ref_code: "SOC-0007", valor_cotado: "R$ 12,50" });
     expect(chamarFake, "conta em observação NUNCA chama a API").not.toHaveBeenCalled();
   });
 });
@@ -293,8 +295,11 @@ describe("pedir_confirmacao (SPEC-04 §5.3)", () => {
     const r = (await crmEntregasPedirConfirmacao.handler({} as never, ctx())) as Record<string, unknown>;
 
     expect(r.pedido).toBe(7);
-    expect(r.valor_centavos).toBe(1250);
-    expect(r.o_resumo_precisa_conter).toEqual(["o número do pedido", "o valor em reais"]);
+    // Com o preço retido (ADR-0007), o resumo prova pelo CÓDIGO — exigir um
+    // valor que a agente não pode dizer tornaria I-1 inalcançável.
+    expect(r).not.toHaveProperty("valor");
+    expect(r.valor_divulgavel_ao_cliente).toBe(false);
+    expect(r.o_resumo_precisa_conter).toEqual(["o número do pedido"]);
     expect(String(r.lembrete)).toContain("Não chame `confirmar` neste mesmo turno");
   });
 });

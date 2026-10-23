@@ -51,15 +51,21 @@ export interface EstadoDaConfirmacao {
  * valor pelos dígitos, não pela formatação: `R$ 12,50` e `12.50` são o mesmo
  * valor, e exigir uma grafia faria a prova depender de como o texto foi montado.
  */
+/** O código do pedido, em qualquer das formas que o resumo usa (`7`, `SOC-0007`). */
+export function resumoContemCodigo(texto: string, seq: number): boolean {
+  return (
+    new RegExp(`\\b${seq}\\b`).test(texto) ||
+    texto.toUpperCase().includes(`SOC-${String(seq).padStart(4, "0")}`)
+  );
+}
+
 export function resumoContemCodigoEValor(
   texto: string,
   seq: number,
   valorCentavos: number,
 ): boolean {
   const semPontuacao = texto.replace(/[.\s]/g, "");
-  const temCodigo =
-    new RegExp(`\\b${seq}\\b`).test(texto) ||
-    texto.toUpperCase().includes(`SOC-${String(seq).padStart(4, "0")}`);
+  const temCodigo = resumoContemCodigo(texto, seq);
 
   const reais = Math.floor(valorCentavos / 100);
   const centavos = String(valorCentavos % 100).padStart(2, "0");
@@ -112,6 +118,18 @@ export interface EntradaDoVeredito {
   readonly valorCentavos: number;
   readonly mensagens: readonly MensagemDaConversa[];
   readonly agora: Date;
+  /**
+   * O resumo precisa conter o VALOR, além do código?
+   *
+   * Só quando a conta divulga preço (ADR-0007). Com o preço retido, o cliente
+   * autoriza o PEDIDO — endereços e quem recebe —, e exigir no resumo um número
+   * que ela está proibida de dizer tornaria I-1 inalcançável: a confirmação
+   * nunca passaria, e nenhuma entrega sairia.
+   *
+   * A prova de que o cliente viu o que autoriza continua de pé pelo código do
+   * pedido, que o resumo carrega.
+   */
+  readonly exigeValorNoResumo: boolean;
 }
 
 /**
@@ -145,7 +163,9 @@ export function conferirConfirmacao(entrada: EntradaDoVeredito): VereditoDaConfi
   const indiceDoResumo = mensagens.findIndex(
     (m) =>
       m.direction === "outbound" &&
-      resumoContemCodigoEValor(m.body, entrada.seq, entrada.valorCentavos),
+      (entrada.exigeValorNoResumo
+        ? resumoContemCodigoEValor(m.body, entrada.seq, entrada.valorCentavos)
+        : resumoContemCodigo(m.body, entrada.seq)),
   );
   if (indiceDoResumo === -1) return { ok: false, motivo: "resumo_nao_saiu" };
 

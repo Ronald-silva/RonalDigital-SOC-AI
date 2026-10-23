@@ -43,6 +43,9 @@ function entrada(ajuste: Partial<EntradaDoVeredito> = {}): EntradaDoVeredito {
     valorCentavos: 1250,
     mensagens: [RESUMO, SIM],
     agora: AGORA,
+    // O padrão dos casos antigos: conta que DIVULGA preço, para seguirem
+    // medindo a condição 4 com valor. O caso do preço retido é o novo, abaixo.
+    exigeValorNoResumo: true,
     ...ajuste,
   };
 }
@@ -153,6 +156,34 @@ describe("⭐ I-1: as cinco condições, cada uma falhando sozinha", () => {
         }),
       ),
     ).toEqual({ ok: false, motivo: "pedido_mudou" });
+  });
+});
+
+describe("⭐ preço retido: o resumo prova pelo CÓDIGO (ADR-0007)", () => {
+  it("sem valor no resumo, a confirmação passa quando a conta não divulga preço", () => {
+    // Medido em 23/10: exigir no resumo um número que a agente está proibida de
+    // dizer tornaria I-1 inalcançável — nenhuma entrega sairia nunca.
+    const semValor = { ...RESUMO, body: "Pedido 7 · moto. Responda SIM para confirmar." };
+
+    expect(
+      conferirConfirmacao(entrada({ mensagens: [semValor, SIM], exigeValorNoResumo: false })),
+    ).toEqual({ ok: true });
+  });
+
+  it("⭐ mas o CÓDIGO continua obrigatório — sem ele não há prova do que foi autorizado", () => {
+    const semCodigo = { ...RESUMO, body: "Sua entrega está montada. Responda SIM." };
+
+    expect(
+      conferirConfirmacao(entrada({ mensagens: [semCodigo, SIM], exigeValorNoResumo: false })),
+    ).toEqual({ ok: false, motivo: "resumo_nao_saiu" });
+  });
+
+  it("com a conta DIVULGANDO preço, o valor volta a ser exigido", () => {
+    const semValor = { ...RESUMO, body: "Pedido 7 · moto. Responda SIM para confirmar." };
+
+    expect(
+      conferirConfirmacao(entrada({ mensagens: [semValor, SIM], exigeValorNoResumo: true })),
+    ).toEqual({ ok: false, motivo: "resumo_nao_saiu" });
   });
 });
 

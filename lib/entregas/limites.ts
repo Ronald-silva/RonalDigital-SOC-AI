@@ -31,6 +31,14 @@ export const limitesDaContaSchema = z
       .object({ inicio: z.string().regex(HORA), fim: z.string().regex(HORA) })
       .optional(),
     veiculos_permitidos: z.array(z.enum(["M", "U"])).min(1).optional(),
+    /**
+     * A agente pode dizer o valor ao cliente?
+     *
+     * **Ausente = NÃO**, e isso é falha fechada deliberada (ADR-0007): enquanto
+     * a cotação divergir da cobrança, dizer preço é mentir para o cliente. Só
+     * quem ligar explicitamente, depois de provar que os dois batem, libera.
+     */
+    preco_divulgavel: z.boolean().optional(),
   })
   // `passthrough` é o que deixa a chave desconhecida passar sem derrubar.
   .passthrough();
@@ -61,6 +69,15 @@ export function lerLimites(bruto: unknown): LimitesLidos {
 /** Ausente = sem teto. Devolve `null` nesse caso, nunca `0`. */
 export function tetoEmCentavos(limites: LimitesDaConta): number | null {
   return limites.valor_maximo_centavos ?? null;
+}
+
+/**
+ * Ausente é NÃO. Ver `valorParaOCliente` em `lib/entregas/tools/dinheiro.ts`:
+ * com `false`, o valor **não sai do servidor** — não é questão de o modelo se
+ * comportar, é de ele não receber o que não pode dizer.
+ */
+export function precoDivulgavel(limites: LimitesDaConta): boolean {
+  return limites.preco_divulgavel === true;
 }
 
 export function veiculosPermitidos(limites: LimitesDaConta): readonly ("M" | "U")[] {

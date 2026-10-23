@@ -270,7 +270,7 @@ describe("cotar (SPEC-04 §5.2)", () => {
     expect(r).not.toHaveProperty("valor_centavos");
   });
 
-  it("cotação boa devolve centavos e o próximo passo", async () => {
+  it("⭐ cotação boa NÃO devolve o valor quando a conta não o divulga (ADR-0007)", async () => {
     bancoComConta({ emMontagem: EM_MONTAGEM });
     chamarFake.mockResolvedValue({
       desfecho: "ok",
@@ -282,7 +282,12 @@ describe("cotar (SPEC-04 §5.2)", () => {
 
     const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
 
-    expect(r.valor_centavos).toBe(1250);
+    // O número NÃO sai do servidor: não há prompt que contorne o que não foi
+    // enviado. Medido em 23/10 — com centavos na resposta, a agente disse
+    // "R$ 10,00" para R$ 1,00, violando a proibição e errando a unidade.
+    expect(r).not.toHaveProperty("valor");
+    expect(r).not.toHaveProperty("valor_centavos");
+    expect(r.valor_divulgavel_ao_cliente).toBe(false);
     expect(r.proximo_passo).toBe("pedir_confirmacao");
   });
 
@@ -349,7 +354,7 @@ describe("cotar (SPEC-04 §5.2)", () => {
 
     const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
 
-    expect(r.valor_centavos, "a cotação nova é gravada mesmo assim").toBe(1250);
+    expect(r.valor_divulgavel_ao_cliente, "a cotação nova é gravada mesmo assim").toBe(false);
     expect(consultas.filter((c) => c.texto.includes("set state ="))).toHaveLength(0);
   });
 
@@ -419,7 +424,9 @@ describe("consultar (SPEC-04 §5.5)", () => {
 
     expect(r.encontrada).toBe(true);
     expect(r.andamento).toBe("Solicitado");
-    expect(r.valor_cobrado_centavos).toBe(999);
+    expect(r, "o valor cobrado fica no registro, não na resposta ao modelo").not.toHaveProperty(
+      "valor_cobrado_centavos",
+    );
     // A LETRA crua nunca sai para quem fala com o cliente.
     expect(JSON.stringify(r)).not.toContain('"A"');
     expect(String(r.mensagem)).toContain("NÃO prometa prazo");

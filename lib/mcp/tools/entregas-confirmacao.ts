@@ -25,7 +25,8 @@ import { resolverContaDoContato } from "@/lib/entregas/autorizacao";
 import { payloadHash, transicionar } from "@/lib/entregas/estados";
 import { estadoAposSolicitar, lerSolicitar } from "@/lib/entregas/gateway/respostas";
 import { chamar } from "@/lib/entregas/gateway/transporte";
-import { lerLimites, tetoEmCentavos } from "@/lib/entregas/limites";
+import { lerLimites, precoDivulgavel, tetoEmCentavos } from "@/lib/entregas/limites";
+import { reais, valorParaOCliente } from "@/lib/entregas/tools/dinheiro";
 import {
   conferirConfirmacao,
   mensagensDepoisDoPedido,
@@ -167,17 +168,24 @@ export const crmEntregasPedirConfirmacao: McpToolDefinition<typeof pedirShape> =
       MINUTOS_DO_TOKEN,
     );
 
+    // O valor só sai daqui se a conta o divulga, e sai FORMATADO (ADR-0007 e a
+    // medição de 23/10, em que centavos crus viraram "R$ 10,00" para R$ 1,00).
+    const valor = valorParaOCliente(valorCentavos, limites);
+
     return {
       pedido: pedido.seq,
       ref_code: pedido.refCode,
-      valor_centavos: valorCentavos,
+      ...(valor.texto === null ? {} : { valor: valor.texto }),
+      valor_divulgavel_ao_cliente: valor.divulgavel,
       km: pedido.quote?.km ?? null,
       cotado_em: pedido.quote?.cotado_em ?? null,
       expira_em: janela?.expiraEm ?? null,
       minutos_para_responder: MINUTOS_DO_TOKEN,
       payload: pedido.payload,
       // O resumo PRECISA conter estes dois — é o que I-1 confere depois.
-      o_resumo_precisa_conter: ["o número do pedido", "o valor em reais"],
+      o_resumo_precisa_conter: valor.divulgavel
+        ? ["o número do pedido", "o valor em reais"]
+        : ["o número do pedido"],
       lembrete: "envie o resumo e espere a resposta. Não chame `confirmar` neste mesmo turno.",
     };
   },
@@ -241,6 +249,7 @@ export const crmEntregasConfirmar: McpToolDefinition<typeof confirmarShape> = {
       valorCentavos,
       mensagens: comATurno,
       agora: new Date(),
+      exigeValorNoResumo: precoDivulgavel(lerLimites(conta.limits).limites),
     });
 
     if (!veredito.ok) {
@@ -278,12 +287,15 @@ export const crmEntregasConfirmar: McpToolDefinition<typeof confirmarShape> = {
         criada: false,
         motivo: "conta_em_observacao",
         transferida: Boolean(movida),
+        // A ficha vai para a CENTRAL, que é gente e pode ver o valor — mas ela
+        // chega pelo handoff, não pela boca da agente. Aqui o número sai
+        // formatado para não ser reconvertido por ninguém.
         ficha: {
           pedido: pedido.seq,
           ref_code: pedido.refCode,
           cliente: conta.label,
           veiculo: VEICULO_DO_PILOTO,
-          valor_centavos: valorCentavos,
+          valor_cotado: valorCentavos > 0 ? reais(valorCentavos) : null,
           payload: pedido.payload,
         },
         mensagem:
