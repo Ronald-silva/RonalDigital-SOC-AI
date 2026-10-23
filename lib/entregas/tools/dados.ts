@@ -15,16 +15,33 @@ import { ESTADOS_EM_MONTAGEM } from "../estados";
 const EM_MONTAGEM = ESTADOS_EM_MONTAGEM.map((e) => `'${e}'`).join(",");
 
 /**
- * A conversa aberta deste contato.
+ * A conversa VIVA deste contato.
  *
  * O `McpContext` entrega o CONTATO do turno, não a conversa \[Aud\], e o
  * módulo guarda o rascunho por conversa (índice parcial da SPEC-02). A mais
- * recente aberta é a que o cliente está usando agora; sem nenhuma aberta, não
- * há onde montar — e isso é um caminho de recusa, não um erro.
+ * recente viva é a que o cliente está usando agora; sem nenhuma, não há onde
+ * montar — e isso é um caminho de recusa, não um erro.
+ *
+ * ─── ⚠️ `status = 'open'` NÃO servia, e isso quebrava SEMPRE ────────────────
+ *
+ * A primeira versão filtrava só `'open'`. Medido em 23/10/2026, pela prova de
+ * tela: a conversa em que o agente atende tem status **`ai_handling`** — é o
+ * estado que o próprio turno do agente produz. A tool devolvia
+ * `sem_conversa_aberta` em 100% das conversas reais, e nenhum teste pegou
+ * porque todos os bancos de mentira devolviam a linha sem olhar o status.
+ *
+ * O conjunto abaixo é o idioma do produto, não invenção: o mesmo
+ * `["open","pending","claimed","ai_handling"]` de `lib/routing/eligibility.ts`
+ * (`OPEN_LOAD_STATUSES`), `lib/escalacao/retomada.ts`, `devolucao-automatica.ts`
+ * e `lib/leads/radar-de-risco.ts`. Ficam de fora `resolved`, `closed` e
+ * `archived` — conversa encerrada não recebe pedido novo.
  */
+const STATUS_VIVOS = ["open", "pending", "claimed", "ai_handling"] as const;
+
 const SQL_CONVERSA = `select id::text as id
   from public.conversations
- where organization_id = $1 and contact_id = $2 and status = 'open'
+ where organization_id = $1 and contact_id = $2
+   and status = any($3::text[])
  order by updated_at desc nulls last, created_at desc
  limit 1`;
 
@@ -33,7 +50,7 @@ export async function conversaAbertaDoContato(
   organizationId: string,
   contactId: string,
 ): Promise<string | null> {
-  const { rows } = await db.query(SQL_CONVERSA, [organizationId, contactId]);
+  const { rows } = await db.query(SQL_CONVERSA, [organizationId, contactId, [...STATUS_VIVOS]]);
   return rows[0] ? String(rows[0].id) : null;
 }
 
