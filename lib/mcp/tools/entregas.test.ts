@@ -16,13 +16,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 const consultas: Array<{ texto: string; valores: unknown[] }> = [];
-let linhasPorConsulta: (texto: string) => Array<Record<string, unknown>> = () => [];
+let linhasPorConsulta: (texto: string, valores?: unknown[]) => Array<Record<string, unknown>> = () => [];
 
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({
   getRequestPool: () => ({
     async query(texto: string, valores: unknown[] = []) {
       consultas.push({ texto, valores });
-      return { rows: linhasPorConsulta(texto) };
+      return { rows: linhasPorConsulta(texto, valores) };
     },
   }),
 }));
@@ -46,13 +46,25 @@ const ctx = (contato: string | undefined = CONTATO) =>
 
 /** Linhas de um banco que NÃO decide nada: só devolve o que foi semeado. */
 function bancoComConta(opcoes: { emMontagem?: Record<string, unknown> | null; entrega?: Record<string, unknown> | null } = {}) {
-  linhasPorConsulta = (texto) => {
+  linhasPorConsulta = (texto, valores = []) => {
     // ⚠️ O INSERT vem PRIMEIRO de propósito: o CTE de `criarRascunho` contém
     // `from public.conversations` dentro de um `exists`, então um fake que
     // casasse por substring na ordem ingênua devolveria a linha de conversa
     // para o INSERT — e o `ref_code` sairia `undefined`. Custou um vermelho.
     if (texto.includes("insert into public.delivery_requests")) {
       return [{ id: "req-novo", seq: 7, ref_code: "SOC-0007", state: "RASCUNHO", revision: 0 }];
+    }
+    // O UPDATE de `transicionar`. Devolve a linha movida, como o Postgres
+    // devolveria — a atomicidade de verdade é medida em `tests/invariants/`.
+    if (texto.includes("set state =")) {
+      return [{ id: "req-1", state: String(valores[0]), revision: Number(valores[4]) + 1 }];
+    }
+    // O UPDATE de `regravarPayload` (`set payload =`), distinto do de
+    // `transicionar` (`set state =`). Devolve a linha já com a revisão nova,
+    // como o Postgres devolveria.
+    if (texto.includes("set payload =")) {
+      const base = opcoes.emMontagem ?? EM_MONTAGEM;
+      return [{ ...base, revision: Number(base.revision) + 1, quote: null, confirm_expires_at: null }];
     }
     if (texto.includes("delivery_account_contacts")) {
       return [{ account_id: CONTA, label: "Farmácia", base_url: "https://x.test", mode: "observacao", limits: { retirada_padrao: "RUA A, 100, ALDEOTA" } }];
@@ -272,6 +284,73 @@ describe("cotar (SPEC-04 §5.2)", () => {
 
     expect(r.valor_centavos).toBe(1250);
     expect(r.proximo_passo).toBe("pedir_confirmacao");
+  });
+
+  it("⭐ correção depois do resumo VOLTA o estado para RASCUNHO (SPEC-02 §3)", async () => {
+    // Medido na prova de tela de 23/10: `regravarPayload` limpava o token mas
+    // não mexia no estado, e o pedido ficava em AGUARDANDO_CONFIRMACAO COM
+    // TOKEN NULO — dizendo "esperando confirmação" sem janela aberta.
+    bancoComConta({ emMontagem: { ...EM_MONTAGEM, state: "AGUARDANDO_CONFIRMACAO" } });
+
+    await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua Nova, 9, Centro" } as never,
+      ctx(),
+    );
+
+    const transicoes = consultas
+      .filter((c) => c.texto.includes("set state ="))
+      .map((c) => `${String(c.valores[3])} -> ${String(c.valores[0])}`);
+    // Dois passos: a tabela da SPEC-02 §3 não tem o atalho direto.
+    expect(transicoes).toEqual(["AGUARDANDO_CONFIRMACAO -> COTADO", "COTADO -> RASCUNHO"]);
+  });
+
+  it("corrigir um pedido que já estava em RASCUNHO não transiciona à toa", async () => {
+    bancoComConta({ emMontagem: EM_MONTAGEM });
+
+    await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua Nova, 9, Centro" } as never,
+      ctx(),
+    );
+
+    expect(consultas.filter((c) => c.texto.includes("set state ="))).toHaveLength(0);
+  });
+
+  it("⭐ cotação boa LEVA O PEDIDO A COTADO — sem isso a cadeia trava inteira", async () => {
+    // Medido na prova de tela de 23/10: o `cotar` gravava a cotação e deixava o
+    // estado em RASCUNHO. Como `pedir_confirmacao` exige COTADO, ele recusava
+    // SEMPRE — a conversa nunca chegava ao resumo nem ao SIM, e a agente ficava
+    // repetindo que ia "passar para a Central".
+    bancoComConta({ emMontagem: EM_MONTAGEM });
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: '{"dados":{"km":"2.14","itens":[{"tipo":"moto","valor":"12.50","retorno":0}]},"cod":1,"msg":["OK"]}',
+      httpStatus: 200,
+      duracaoMs: 10,
+      tentativas: 1,
+    });
+
+    await crmEntregasCotar.handler({} as never, ctx());
+
+    const transicoes = consultas
+      .filter((c) => c.texto.includes("set state ="))
+      .map((c) => `${String(c.valores[3])} -> ${String(c.valores[0])}`);
+    expect(transicoes, "o cotar tem de mover RASCUNHO -> COTADO").toContain("RASCUNHO -> COTADO");
+  });
+
+  it("recotar sobre um pedido JÁ cotado não tenta transicionar de novo", async () => {
+    bancoComConta({ emMontagem: { ...EM_MONTAGEM, state: "COTADO" } });
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: '{"dados":{"km":"2.14","itens":[{"tipo":"moto","valor":"12.50","retorno":0}]},"cod":1,"msg":["OK"]}',
+      httpStatus: 200,
+      duracaoMs: 10,
+      tentativas: 1,
+    });
+
+    const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.valor_centavos, "a cotação nova é gravada mesmo assim").toBe(1250);
+    expect(consultas.filter((c) => c.texto.includes("set state ="))).toHaveLength(0);
   });
 
   it("⭐ T-46: acima do teto da conta NÃO pede confirmação", async () => {

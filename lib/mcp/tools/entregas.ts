@@ -31,7 +31,8 @@ import {
   lerConsultar,
   lerConsultarValores,
 } from "@/lib/entregas/gateway/respostas";
-import { canonicalizarPayload, payloadHash } from "@/lib/entregas/estados";
+import { canonicalizarPayload, payloadHash, transicionar } from "@/lib/entregas/estados";
+import type { EstadoDeEntrega } from "@/lib/entregas/estados";
 import { lerLimites, tetoEmCentavos } from "@/lib/entregas/limites";
 import { criarRascunho } from "@/lib/entregas/rascunho";
 import {
@@ -205,6 +206,44 @@ export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
       return { permitido: false, motivo: "mudou_enquanto_montava", mensagem: "o pedido mudou enquanto eu montava; refaça o resumo." };
     }
 
+    // ⚠️ CORREÇÃO DEPOIS DO RESUMO VOLTA O ESTADO — SPEC-02 §3.
+    //
+    // `regravarPayload` limpa `quote` e o token, mas não mexe em `state`. Sem a
+    // volta, o pedido ficava em `AGUARDANDO_CONFIRMACAO` COM TOKEN NULO —
+    // estado incoerente, medido na prova de tela de 23/10: ele diz "esperando
+    // confirmação" sem janela aberta.
+    //
+    // Falhava fechado (o `conferirConfirmacao` recusa por token vencido), mas
+    // incoerência de máquina de estados não se tolera por falhar bem: o próximo
+    // a ler aquela linha não tem como saber o que ela significa.
+    //
+    // A volta é em DOIS PASSOS, porque a tabela da SPEC-02 §3 não tem o atalho:
+    // de `AGUARDANDO_CONFIRMACAO` só se sai para COTADO (correção ou token
+    // vencido), e de `COTADO` para `RASCUNHO` (campo do payload mudou). Pular
+    // direto lançaria `TransicaoInvalidaError` — a tabela é a lei, e inventar
+    // um par que ela não tem seria criar uma segunda verdade sobre os estados.
+    //
+    // A revisão usada é a NOVA — `regravarPayload` já incrementou.
+    if (emMontagem && emMontagem.state !== "RASCUNHO") {
+      let atual: { state: EstadoDeEntrega; revision: number } = {
+        state: emMontagem.state,
+        revision: linha.revision,
+      };
+      for (const destino of ["COTADO", "RASCUNHO"] as const) {
+        if (atual.state === destino) continue;
+        const movida = await transicionar(
+          db,
+          linha.id,
+          atual.state,
+          destino,
+          atual.revision,
+          ctx.organizationId,
+        );
+        if (!movida) break;
+        atual = { state: movida.state, revision: movida.revision };
+      }
+    }
+
     return {
       pedido: linha.seq,
       ref_code: linha.refCode,
@@ -300,6 +339,27 @@ export const crmEntregasCotar: McpToolDefinition<typeof cotarShape> = {
       veiculo: VEICULO_DO_PILOTO,
       cotado_em: cotadoEm,
     });
+
+    // ⚠️ A transição é parte do `cotar`, e a falta dela travava a cadeia INTEIRA.
+    //
+    // Medido em 23/10/2026, pela prova de tela: a cotação era gravada e o estado
+    // ficava em `RASCUNHO`. Como `pedir_confirmacao` exige `COTADO`, ele recusava
+    // SEMPRE — a conversa nunca chegava ao resumo nem ao SIM, e a agente ficava
+    // repetindo que ia "passar para a Central".
+    //
+    // Recotar sobre um `COTADO` é legítimo (o cliente insiste, o token venceu):
+    // o par já está em COTADO e não há transição a fazer. Perder a corrida
+    // devolve `null`, e isso NÃO é erro — a cotação já foi gravada acima.
+    if (emMontagem.state === "RASCUNHO") {
+      await transicionar(
+        db,
+        emMontagem.id,
+        "RASCUNHO",
+        "COTADO",
+        emMontagem.revision,
+        ctx.organizationId,
+      );
+    }
 
     const teto = tetoEmCentavos(limites);
     const acimaDoTeto = teto !== null && item.valorCentavos > teto;
