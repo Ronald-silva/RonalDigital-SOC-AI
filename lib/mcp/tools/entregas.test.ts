@@ -13,6 +13,7 @@
  * `tests/invariants/entregas-autorizacao.test.ts`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 const consultas: Array<{ texto: string; valores: unknown[] }> = [];
 let linhasPorConsulta: (texto: string) => Array<Record<string, unknown>> = () => [];
@@ -46,6 +47,13 @@ const ctx = (contato: string | undefined = CONTATO) =>
 /** Linhas de um banco que NÃO decide nada: só devolve o que foi semeado. */
 function bancoComConta(opcoes: { emMontagem?: Record<string, unknown> | null; entrega?: Record<string, unknown> | null } = {}) {
   linhasPorConsulta = (texto) => {
+    // ⚠️ O INSERT vem PRIMEIRO de propósito: o CTE de `criarRascunho` contém
+    // `from public.conversations` dentro de um `exists`, então um fake que
+    // casasse por substring na ordem ingênua devolveria a linha de conversa
+    // para o INSERT — e o `ref_code` sairia `undefined`. Custou um vermelho.
+    if (texto.includes("insert into public.delivery_requests")) {
+      return [{ id: "req-novo", seq: 7, ref_code: "SOC-0007", state: "RASCUNHO", revision: 0 }];
+    }
     if (texto.includes("delivery_account_contacts")) {
       return [{ account_id: CONTA, label: "Farmácia", base_url: "https://x.test", mode: "observacao", limits: { retirada_padrao: "RUA A, 100, ALDEOTA" } }];
     }
@@ -191,6 +199,34 @@ describe("rascunhar (SPEC-04 §5.1)", () => {
     // km zero (a API responde OK para endereço inexistente).
     expect(r.falta).toContain("endereco_entrega");
     expect(r.pronto_para_cotar).toBe(false);
+  });
+
+  it("⭐ pedido VAGO grava o rascunho mesmo assim — a tool é alcançável sem endereço", async () => {
+    // Medido na prova de tela de 23/10: com `endereco_entrega` obrigatório, um
+    // pedido vago ("coleta na minha casa, entrega para um cliente") deixava a
+    // tool inalcançável. Nada era gravado, e o pedido existia só na conversa —
+    // a fragilidade que a Regra Zero do prompt existe para combater.
+    bancoComConta();
+
+    // ⚠️ Passa pelo ZOD de verdade. Chamar `handler()` direto pula a validação,
+    // e a primeira versão deste caso ficava VERDE com o campo obrigatório de
+    // volta — medido na sabotagem. Um teste que não atravessa o contrato da
+    // tool não prova o contrato da tool.
+    const entrada = z.object(crmEntregasRascunhar.inputSchema).parse({});
+
+    const r = (await crmEntregasRascunhar.handler(entrada as never, ctx())) as Record<string, unknown>;
+
+    expect(r.permitido, "chamar sem nenhum campo não pode ser recusado").not.toBe(false);
+    expect(r.ref_code).toBe("SOC-0007");
+    expect(r.falta).toContain("endereco_entrega");
+    expect(r.falta).toContain("responsavel_entrega");
+    expect(r.pronto_para_cotar).toBe(false);
+  });
+
+  it("⭐ nenhum campo do rascunho é obrigatório — a construção é progressiva (SPEC-01 F3)", () => {
+    for (const [campo, def] of Object.entries(crmEntregasRascunhar.inputSchema)) {
+      expect(def.isOptional(), `${campo} não pode ser obrigatório`).toBe(true);
+    }
   });
 
   it("o padrão da conta e o nome do contato calam duas perguntas", async () => {

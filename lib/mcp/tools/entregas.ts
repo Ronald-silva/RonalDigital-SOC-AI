@@ -105,12 +105,29 @@ const NAO_AUTORIZADO = {
 
 /* ── rascunhar ─────────────────────────────────────────────────────────────── */
 
+/**
+ * ⚠️ **TUDO é opcional, inclusive o endereço de entrega** — e isso é o contrato,
+ * não descuido.
+ *
+ * A SPEC-01 F3 desenha construção PROGRESSIVA: a agente extrai o que o cliente
+ * já disse, grava, e pergunta só o que falta. Medido em 23/10/2026, pela prova
+ * de tela: com `endereco_entrega` e `responsavel_entrega` obrigatórios, um
+ * pedido vago ("coleta na minha casa, entrega para um cliente") deixava a tool
+ * INALCANÇÁVEL — nada era gravado, e o pedido existia só na conversa.
+ *
+ * Isso é a fragilidade que a Regra Zero do prompt existe para combater: estado
+ * em conversa é estado que o modelo inventa. O rascunho tem de nascer no banco
+ * na primeira mensagem, mesmo vazio, para que `falta` tenha o que responder.
+ */
 const rascunharShape = {
   endereco_entrega: z
     .string()
-    .min(1)
-    .describe("Endereço de ENTREGA como o cliente escreveu: rua, número e bairro."),
-  responsavel_entrega: z.string().min(1).describe("Nome de quem RECEBE a mercadoria."),
+    .optional()
+    .describe("Endereço de ENTREGA como o cliente escreveu: rua, número e bairro. Vazio se ele ainda não disse."),
+  responsavel_entrega: z
+    .string()
+    .optional()
+    .describe("Nome de quem RECEBE a mercadoria. Vazio se ele ainda não disse."),
   endereco_coleta: z
     .string()
     .optional()
@@ -126,10 +143,12 @@ const rascunharShape = {
 export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
   name: "crm_entregas_rascunhar",
   description:
-    "Monta ou atualiza o pedido de entrega desta conversa com o que o cliente já disse. Use " +
-    "assim que ele pedir uma entrega, mesmo com dados faltando: a resposta diz o que falta, e " +
-    "aí você faz UMA pergunta fechada sobre o primeiro item. Não invente endereço, responsável " +
-    "nem veículo — o veículo é sempre moto. Depois de montar, chame `crm_entregas_cotar`.",
+    "Monta ou atualiza o pedido de entrega desta conversa com o que o cliente já disse. CHAME " +
+    "LOGO na primeira mensagem em que ele pedir uma entrega, mesmo que não tenha dito nenhum " +
+    "endereço — todos os campos são opcionais. A resposta traz `falta`, e aí você faz UMA " +
+    "pergunta fechada sobre o primeiro item. Chame de novo a cada resposta dele, acrescentando o " +
+    "que ele disse. Não invente endereço, responsável nem veículo — o veículo é sempre moto. " +
+    "Com `pronto_para_cotar: true`, chame `crm_entregas_cotar`.",
   inputSchema: rascunharShape,
   category: "write",
   // `ai_operator`, não `agent`: a cerca de `capacidade-alcancavel-pelo-agente`

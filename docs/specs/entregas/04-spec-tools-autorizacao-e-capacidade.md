@@ -81,14 +81,31 @@ Todas: `requiresScope: "mcp:write"` exceto a de consulta; `requiresRole: "agent"
 
 ### 5.1 `crm_entregas_rascunhar` (F3)
 
+**Todos os campos são opcionais**, inclusive o endereço de entrega.
+
 | Entrada | Tipo | Nota |
 | --- | --- | --- |
-| `endereco_entrega` | texto | Rua, número, bairro; cidade e estado assumidos Fortaleza/CE |
-| `responsavel_entrega` | texto | Quem recebe |
+| `endereco_entrega` | texto, opcional | Rua, número, bairro; cidade e estado assumidos Fortaleza/CE |
+| `responsavel_entrega` | texto, opcional | Quem recebe |
 | `endereco_coleta` | texto, opcional | Falta → `retirada_padrao` da conta |
 | `responsavel_coleta` | texto, opcional | Falta → nome do contato, depois o padrão da conta |
 | `observacao` | texto, opcional | |
 | `descricao` | texto, opcional | |
+
+⚠️ **Esta spec dizia que `endereco_entrega` e `responsavel_entrega` eram
+obrigatórios, e isso contradizia a SPEC-01 F3** — que desenha construção
+progressiva: extrai o que o cliente disse, grava, pergunta só o que falta.
+
+Medido em 23/10/2026, na prova de tela: com os dois obrigatórios, um pedido vago
+("a coleta será na minha casa e a entrega para um cliente") deixava a tool
+**inalcançável**. A agente perguntou os endereços e **nada foi gravado** — o
+pedido existia só na conversa, que é exatamente a fragilidade que a Regra Zero do
+prompt (SPEC-01 §5) existe para combater: estado em conversa é estado que o
+modelo inventa.
+
+O rascunho precisa nascer no banco na PRIMEIRA mensagem, mesmo vazio, para que
+`falta` tenha o que responder. Em conflito entre as duas specs, vale a SPEC-01:
+ela desenha a conversa, e o contrato da tool serve a ela.
 
 **Saída:** `ref_code`, `seq`, o payload montado e **o que ainda falta**. Campo
 faltando não é erro: é a lista que a agente usa para fazer **uma** pergunta
