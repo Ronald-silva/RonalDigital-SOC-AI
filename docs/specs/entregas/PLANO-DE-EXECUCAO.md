@@ -72,9 +72,25 @@ resposta de ninguém. Hoje `solicitar` nunca roda porque a conta da Jura é de
 produção. A Unionsystem publica um ambiente de teste, e ele está no ar (medido
 em 24/10: `demo.tementrega.com.br` responde, e a API dele também).
 
-**Depende de:** o dono do projeto obter as chaves no painel de demonstração.
-Credenciais publicadas na documentação da Unionsystem: `demo` / `demo` / `demo`.
-A sessão de IA **não faz esse login** — é sistema de terceiro, a senha é do dono.
+**Depende de:** chaves de demonstração **válidas**, que ainda não temos.
+
+> ⚠️ **As chaves publicadas na documentação estão mortas — medido em 24/10/2026.**
+> A coleção Postman pública traz três pares diferentes. Os três, mais a
+> combinação cruzada, devolvem `{"msg":["Chave da empresa invalida!"]}` contra
+> `demo.tementrega.com.br/api/v2/entregas/`. Não é forma do corpo nem endereço: a
+> instância responde, e a da Jura cota normalmente no mesmo minuto. Detalhe e
+> comando para refazer em [referência §8.1](referencia-api-tem-entrega-v2.md).
+>
+> **Não repita esse teste achando que vai dar outro resultado.** Os dois caminhos
+> que restam, nesta ordem:
+>
+> 1. O dono entra em `demo.tementrega.com.br` (`demo`/`demo`/`demo`, segundo a
+>    documentação), abre "Chaves para integração" e pega as chaves **do painel**,
+>    que são outras. A sessão de IA **não faz esse login** — é sistema de
+>    terceiro, e a senha é do dono.
+> 2. Se o painel também não abrir, isto vira a pergunta 3 à Unionsystem (conta de
+>    homologação), e a A1 passa a depender da Jura como a D1. Nesse caso, **não
+>    fique parado**: siga pela A2 e B1.
 
 **Passos:**
 
@@ -267,7 +283,7 @@ tabela, então não marque o que não foi provado pela tela.**
 
 | Tarefa | Estado | Data | Commit / evidência |
 | --- | --- | --- | --- |
-| A1 criação no ambiente de demonstração | ⬜ aberta | — | aguarda chaves do painel de demonstração |
+| A1 criação no ambiente de demonstração | ⬜ aberta | 24/10 | chaves publicadas **medidas e mortas** (ref. §8.1); aguarda chaves do painel |
 | A2 falso opt-out | ⬜ aberta | — | plano escrito, código não tocado |
 | B1 ficha da Central | ⬜ aberta | — | — |
 | B2 consulta de andamento | ⬜ aberta | — | depende de B1 |

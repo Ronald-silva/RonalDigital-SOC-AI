@@ -549,9 +549,48 @@ da última vez que se olhou.
 
 `https://demo.tementrega.com.br` — painel com empresa, usuário e senha `demo`,
 segundo a documentação \[Doc\]. É onde se confere se uma entrega criada pela API
-aparece, e é o único ambiente que o piloto toca enquanto a base de produção for
-\[NC\].
+aparece.
 
 As chaves de teste publicadas ficam **fora do repositório**, em variável de
 ambiente (SPEC-03 §4). Elas são de terceiro e de demonstração: não são segredo
 nosso, e ainda assim não viram arquivo aqui.
+
+### 8.1 ⚠️ As três chaves publicadas NÃO funcionam mais — medido em 24/10/2026
+
+A §2 registrava que a documentação se contradiz nas chaves de exemplo, e deixava
+\[NC\] **qual par está ativo**. Fecha agora, e a resposta é **nenhum**.
+
+A coleção Postman pública (`documenter.getpostman.com/view/6682399/Tz5tYw4i`,
+lida crua pela API do documenter) traz três pares distintos:
+
+| Onde aparece | `empresaid` | `clienteid` |
+| --- | --- | --- |
+| Introdução ("essas são as chaves de teste") | `0fc0c172…` | `c1f45bdd…` |
+| `solicitar`, `consultar`, `cancelar`, `recibo_entregue` | `573093f6…` | `7dc4bb7f…` |
+| `consultar_valores` | `0fc0c172…` | `907d5712…` |
+
+Os três — mais a combinação cruzada — foram chamados em `consultar_valores`
+contra `demo.tementrega.com.br/api/v2/entregas/`, o endereço que a própria
+coleção declara. **Os quatro devolveram `{"msg":["Chave da empresa invalida!"]}`.**
+
+A instância de demonstração está no ar e a API dela responde: a mesma chamada com
+chave inventada devolve a mesma recusa, e a instância da Jura, com chave válida,
+devolve cotação normal no mesmo minuto. Então não é forma do corpo nem endereço —
+**as chaves publicadas foram revogadas ou trocadas**, e a documentação não
+acompanhou.
+
+**Consequência prática:** provar a criação de entrega sem tocar na conta de
+produção da Jura depende de chaves de demonstração **novas**, obtidas no painel
+(`demo`/`demo`/`demo`) ou pedidas à Unionsystem. Ver a Tarefa A1 do
+[plano de execução](PLANO-DE-EXECUCAO.md).
+
+**Para refazer esta medição** (as chaves podem voltar a valer):
+
+```bash
+curl -s -X POST https://demo.tementrega.com.br/api/v2/entregas/ \
+  --data '{"header":{"empresaid":"0fc0c1728d4125462e9eefaa107e1565",
+           "clienteid":"c1f45bdd0fa4e19fee0b14d486adecd1",
+           "requisicao":"consultar_valores"},
+           "dados":{"endereco_coleta":"AVENIDA DOM LUIS, 500, ALDEOTA, FORTALEZA, CE, BRAZIL",
+                    "endereco_entrega":"AVENIDA BEIRA MAR, 1000, MEIRELES, FORTALEZA, CE, BRAZIL"}}'
+```
