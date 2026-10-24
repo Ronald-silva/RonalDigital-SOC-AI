@@ -139,6 +139,14 @@ tela, por organização) e um celular para o QR.
 
 Não existia quando este documento foi escrito. É hoje o trabalho principal.
 
+> ⭐ **O que falta, em que ordem, e como provar:**
+> [`docs/specs/entregas/PLANO-DE-EXECUCAO.md`](docs/specs/entregas/PLANO-DE-EXECUCAO.md).
+> Uma sessão que vá **trabalhar** no módulo começa por lá, não por esta seção —
+> aqui está o estado, lá está a fila. O plano traz as três travas que não se
+> desfazem sem ADR novo, e uma sessão nova tende a "completar" exatamente elas.
+
+
+
 **O que é:** um agente de WhatsApp para a **Jura Express**, transportadora de motoboy em
 Fortaleza, que opera no sistema **TEM ENTREGA** (da Unionsystem). Clientes empresariais da
 Jura pedem entregas pela conversa, **sem abrir o sistema**. A Jura tem instância própria:
@@ -160,9 +168,14 @@ Jura pedem entregas pela conversa, **sem abrir o sistema**. A Jura tem instânci
 
 **Os dois portões que NÃO são de código:**
 
-1. **O preço.** `consultar_valores` devolve **R$ 1,00** para qualquer distância; uma entrega
-   real no painel custou **R$ 9,99**. Enquanto divergirem, a agente **não diz valor**
+1. **O preço.** `consultar_valores` devolve **R$ 1,00** para qualquer distância — 2,14 km,
+   16,58 km e **endereço que não existe** dão o mesmo valor. Um número que não responde à
+   rota não é preço, e a agente **não diz valor**
    ([ADR-0007](docs/adr/0007-a-cotacao-e-a-cobranca-divergem.md)).
+   **Sendo exato:** uma entrega real do painel custou R$ 9,99, mas em **outra rota** — a
+   comparação lado a lado na mesma rota nunca foi feita, porque a rota com cobrança
+   conhecida é justamente a que devolve HTTP 500 (referência §7.7.1). O R$ 9,99 é indício
+   de ordem de grandeza; a prova que trava o preço é o valor não variar com a distância.
 2. **A conta.** É de produção, com saldo real. `confirmar` fica em modo `observacao`, onde
    não chama a API de criação, até combinar com a Jura.
 
