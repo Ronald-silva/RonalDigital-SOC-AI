@@ -213,6 +213,14 @@ describe("veredito de consultar_valores (medido na instância da Jura, 21/10/202
   const TRAJETO_LONGO =
     '{"dados":{"km":"16.582105813979","itens":[{"tipo":"moto","valor":"1.00","retorno":0},' +
     '{"tipo":"passeio","valor":"1.00","retorno":0},{"tipo":"utilitatio","valor":"1.00","retorno":0}]},"cod":1,"msg":["OK"]}';
+  /**
+   * Medido em 24/10/2026, MESMA rota do `TRAJETO_CURTO`, mesma conta. O que
+   * mudou foi a API: `retorno` veio texto com vírgula, não número.
+   */
+  const COTACAO_24_10 =
+    '{"dados":{"km":"2.1434887952179","itens":[{"tipo":"moto","valor":"1.00","retorno":"0,00"},' +
+    '{"tipo":"passeio","valor":"1.00","retorno":"0,00"},' +
+    '{"tipo":"utilitatio","valor":"1.00","retorno":"0,00"}]},"cod":1,"msg":["OK"]}';
   /** Dois endereços INVENTADOS. A API respondeu OK, com km zero. */
   const ENDERECO_INEXISTENTE =
     '{"dados":{"km":"0","itens":[{"tipo":"moto","valor":"1.00","retorno":0},' +
@@ -278,6 +286,30 @@ describe("veredito de consultar_valores (medido na instância da Jura, 21/10/202
     expect(itemDoVeiculo(longo.dados, "M")?.valorCentavos).toBe(
       itemDoVeiculo(curto.dados, "M")?.valorCentavos,
     );
+  });
+
+  it("⭐ a API trocou a REPRESENTAÇÃO de `retorno` entre duas medições", () => {
+    // 21/10/2026: `"retorno":0`        — número
+    // 24/10/2026: `"retorno":"0,00"`   — texto, com VÍRGULA, no MESMO endpoint
+    //
+    // Os dois corpos abaixo são transcrições; a diferença não é estilo de
+    // escrita minha, é a API mudando de forma sem avisar.
+    const numero = lerConsultarValores(TRAJETO_CURTO);
+    const textoComVirgula = lerConsultarValores(COTACAO_24_10);
+    if (numero.tipo !== "ok" || textoComVirgula.tipo !== "ok") {
+      throw new Error("esperava ok nos dois");
+    }
+    expect(itemDoVeiculo(numero.dados, "M")?.retornoCentavos).toBe(0);
+    expect(itemDoVeiculo(textoComVirgula.dados, "M")?.retornoCentavos).toBe(0);
+
+    // O ponto que o zero NÃO prova: `Number("0,00")` é NaN, e o `|| 0` de antes
+    // o mascarava. Com retorno diferente de zero no formato de 24/10, a leitura
+    // antiga daria ZERO EM SILÊNCIO — dinheiro perdido sem erro nenhum.
+    const comRetornoReal = lerConsultarValores(
+      COTACAO_24_10.replace('"retorno":"0,00"', '"retorno":"5,00"'),
+    );
+    if (comRetornoReal.tipo !== "ok") throw new Error("esperava ok");
+    expect(itemDoVeiculo(comRetornoReal.dados, "M")?.retornoCentavos).toBe(500);
   });
 
   it("valor em centavos não passa por float", () => {

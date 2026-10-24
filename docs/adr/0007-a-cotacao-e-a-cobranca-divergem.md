@@ -2,7 +2,7 @@
 
 - **Status:** aceito em 2026-10-21. Decide o que a agente faz com preço enquanto a divergência não for explicada.
 - **Data:** 2026-10-21
-- **Contexto medido em:** três chamadas de `consultar_valores` à instância da Jura (20/10) e dezoito telas do painel do cliente (21/10), registradas em [`referencia-api-tem-entrega-v2.md`](../specs/entregas/referencia-api-tem-entrega-v2.md) §7.4 e §7.5
+- **Contexto medido em:** três chamadas de `consultar_valores` à instância da Jura (20/10), mais duas de controle em 24/10, e dezoito telas do painel do cliente (21/10), registradas em [`referencia-api-tem-entrega-v2.md`](../specs/entregas/referencia-api-tem-entrega-v2.md) §7.4 e §7.5
 - **Specs que mudam:** [SPEC-00](../specs/entregas/00-spec-constituicao-do-modulo-de-entregas.md) §5, [SPEC-01](../specs/entregas/01-spec-conversa-e-funcoes-da-agente.md) §4 e §6
 - **Lei que se aplica:** SPEC-00 P-01 (o TEM ENTREGA é a fonte oficial de preço), P-03 (nunca inventar preço) e I-5 (só diz o que a API provou)
 
@@ -27,6 +27,35 @@ A SPEC-00 §5 listava, em outra linha, "cotação igual ao valor do painel" como
 
 E o R$ 1,00 não varia: 2,14 km, 16,58 km e endereço inexistente devolvem o
 mesmo, nos três veículos.
+
+### ⚠️ As duas linhas da tabela NÃO são da mesma rota — e a tentativa de fechar isso falhou
+
+Esta ressalva foi acrescentada em **24/10/2026**, porque o dono do projeto
+perguntou se a comparação era legítima. Era uma boa pergunta, e a tabela acima,
+como estava escrita, dava a entender mais do que havia sido medido.
+
+**O que foi medido, exatamente:**
+
+- `consultar_valores` devolve R$ 1,00 em **três rotas diferentes**, incluindo uma
+  com endereços inventados (`km: 0`).
+- A entrega `1253243`, no painel, foi cobrada **R$ 9,99**, numa **quarta** rota.
+
+**Nunca se cotou a rota da entrega 1253243.** A tentativa foi feita em 24/10,
+duas vezes, com e sem o sufixo `BRAZIL`: aquele par de endereços devolve
+`HTTP 500` com corpo vazio, enquanto outra rota responde 200 no mesmo minuto
+(referência §7.7.1). A rota que tem cobrança real conhecida é justamente a que
+não cota.
+
+**Por que a decisão (C) continua de pé mesmo assim.** Ela não depende da
+comparação lado a lado. Depende de uma afirmação mais simples e integralmente
+medida: **o valor que a cotação devolve não responde à distância** — a mesma
+resposta para 2,14 km, 16,58 km e um endereço que não existe. Um número que não
+muda com a rota não é preço de entrega, e dizê-lo ao cliente é o que P-03
+proíbe, independentemente de quanto a Jura cobra.
+
+O R$ 9,99 serve de indício de ordem de grandeza — 10× o cotado — e não de prova
+da divergência naquela rota. A prova dessa divergência específica **está em
+aberto** \[NÃO MEDIDO\].
 
 A entrega real traz composição (Corrida, Serviço, Retorno, Multa, Adicional), e
 só a Corrida está preenchida. O painel também tem um campo **Serviço** — padrão
@@ -79,6 +108,12 @@ real no painel.
 Uma medição que compare, **para a mesma entrega**, o valor devolvido por
 `consultar_valores` e o valor cobrado no painel. Basta uma entrega real criada
 pela Central, com a cotação registrada antes.
+
+**O caminho mais curto hoje**, dado que a entrega `1253243` não cota: pedir à
+Jura **outra** entrega já cobrada, conferir que a rota dela cota (200, `km > 0`),
+e comparar. Ou, na ordem inversa e mais limpa: cotar uma rota primeiro, pedir à
+Central que crie aquela entrega, e ler a fatura. A segunda ordem é melhor porque
+elimina a dúvida sobre o `Serviço` ter mudado entre as duas datas.
 
 Fechando, a decisão se inverte por ADR novo, e a SPEC-01 volta a valer inteira —
 inclusive I-1, cuja condição 4 já exige o valor na mensagem de confirmação.

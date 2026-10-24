@@ -250,7 +250,7 @@ servidor. `delivery_accounts.base_url` existe por isso.
 | `km` | Texto, ponto decimal, precisão cheia | A trava do endereço (abaixo) |
 | `itens` | Um por veículo, **os três sempre** | Fecha o \[NC\] "a cotação não recebe `veiculo`": ela devolve todos, e o código escolhe |
 | `valor` | Texto, ponto decimal, 2 casas | Convertido a centavos sem passar por float |
-| `retorno` | Número, `0` nas três medições | A **cotação** expressa retorno, embora o `solicitar` não tenha campo para ele |
+| `retorno` | **A forma VARIOU** — número `0` em 21/10, texto `"0,00"` em 24/10 (§7.7.2) | A **cotação** expressa retorno, embora o `solicitar` não tenha campo para ele |
 | `cod` | `1` | **NÃO é código de entrega.** No `solicitar` ele é o número da entrega criada |
 | `tipo` | `moto`, `passeio`, `utilitatio` | **`utilitatio` está escrito errado na API.** O código aceita as duas grafias |
 
@@ -490,10 +490,60 @@ vazio não casa com nenhum esquema, vira `nao_entendido`, e o pedido vai à Cent
 sem preço. Em `solicitar` viraria `INCERTO`, nunca `REJEITADO`. É a falha fechada
 da SPEC-03 §7 funcionando num caso que ninguém tinha previsto.
 
-**O que NÃO se sabe:** se o 500 é do endereço (o de coleta tem vírgula dupla e
-espaço antes dela na forma original), se é intermitente, ou se é de algum estado
-do servidor. Uma única medição não distingue. **Vale repetir antes de levar à
-Unionsystem como defeito.**
+### 7.7.1 ⭐ O 500 é do PAR DE ENDEREÇOS, não da API — 24/10/2026
+
+A primeira medição não distinguia três hipóteses: endereço, intermitência ou
+estado do servidor. Duas chamadas de controle, no mesmo minuto, separaram as três.
+
+| Chamada | Rota | Resultado |
+| --- | --- | --- |
+| **A** | A MESMA da entrega real, agora **com** o sufixo `BRAZIL` | `HTTP 500`, corpo vazio |
+| **B** | Aldeota → Meireles (rota já conhecida) | `HTTP 200`, `km: "2.1434887952179"`, R$ 1,00 |
+
+**O que cada uma elimina:**
+
+- **B elimina a intermitência e o estado do servidor.** A API estava de pé e
+  respondendo normalmente no mesmo instante. Não é instabilidade.
+- **A elimina o formato do endereço.** A hipótese era que a vírgula dupla ou a
+  falta do sufixo `BRAZIL` causasse o erro. Com o sufixo acrescentado, o 500 é o
+  mesmo.
+
+**Portanto o 500 é reproduzível para aquele par de endereços** (RUA RAIMUNDO
+RESENDE, 55 / AVENIDA BEIRA MAR, 4000), e só para ele entre os pares medidos —
+duas vezes, com e sem `BRAZIL`. É **defeito do lado da Unionsystem**, e por isso
+entra na lista de coisas a AVISAR
+([perguntas-a-unionsystem.md](perguntas-a-unionsystem.md)), não na de perguntar.
+
+**O que isto NÃO resolve:** a comparação cotação × cobrança na MESMA rota segue
+impossível por este caminho — a rota que tem entrega real cobrada é justamente a
+que não cota. Para fechar a §7.5.1 é preciso **outra** entrega real, cuja rota
+cote. Ver a ADR-0007.
+
+### 7.7.2 ⚠️ A API trocou a representação de `retorno` entre duas medições
+
+O corpo de `consultar_valores` da chamada **B** acima, comparado ao de 21/10 na
+§7.4 — **mesma rota, mesma conta, mesmo endpoint**:
+
+| Medição | `retorno` |
+| --- | --- |
+| 21/10/2026 | `0` — **número** |
+| 24/10/2026 | `"0,00"` — **texto, com VÍRGULA** |
+
+O `valor` continuou `"1.00"`, com PONTO. Então a mesma resposta usa **dois
+separadores decimais diferentes em dois campos vizinhos**.
+
+**Isto achou um defeito no nosso código.** A leitura era
+`Number(item.retorno) || 0`, e `Number("0,00")` é `NaN`: o `|| 0` devolvia zero,
+que por acidente é o valor certo. Com retorno diferente de zero no formato novo
+(`"5,00"`), a leitura daria **zero em silêncio** — dinheiro perdido sem erro
+nenhum. Consertado: o campo passa por `valorEmCentavos`, que aceita ponto e
+vírgula, e virou `retornoCentavos` para dizer a unidade no nome. Vigiado em
+`lib/entregas/gateway/gateway.test.ts` com os dois corpos reais.
+
+**A lição, que é a mesma da §7.6.2:** nesta API, a forma de um campo de dinheiro
+não é contrato. `"1.00"`, `"9.990"` e `"0,00"` saíram todos do mesmo sistema.
+Todo campo de valor passa pelo mesmo leitor tolerante, e nenhum confia na forma
+da última vez que se olhou.
 
 ## 8. Ambiente de demonstração
 

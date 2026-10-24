@@ -200,7 +200,22 @@ export interface ItemDeCotacao {
   /** O código da SPEC (`M`/`U`), ou `null` para tipo fora do piloto. */
   readonly veiculo: "M" | "U" | null;
   readonly valorCentavos: number;
-  readonly retorno: number;
+  /**
+   * O retorno (a volta), em CENTAVOS.
+   *
+   * ─── Por que não é `Number(item.retorno)` ──────────────────────────────────
+   *
+   * **A API mudou a representação deste campo entre duas medições do MESMO
+   * endpoint** (referência §7.4): em 21/10/2026 veio o número `0`; em
+   * 24/10/2026, o texto `"0,00"` — com VÍRGULA. `Number("0,00")` é `NaN`, e o
+   * `|| 0` que estava aqui o mascarava: o zero saía certo por acidente e
+   * qualquer valor real (`"5,00"`) sairia **zero em silêncio**.
+   *
+   * É o mesmo defeito do `"9.990"` de três casas, na mesma família de campos:
+   * confiar na forma que a API devolveu na última vez que se olhou. Por isso
+   * passa por `valorEmCentavos`, que aceita ponto e vírgula.
+   */
+  readonly retornoCentavos: number;
 }
 
 export interface CotacaoOk {
@@ -317,7 +332,7 @@ export function lerConsultarValores(corpoBruto: string): Veredito<CotacaoOk> {
       tipo,
       veiculo: veiculoDoTipo(tipo),
       valorCentavos,
-      retorno: Number(item.retorno) || 0,
+      retornoCentavos: valorEmCentavos(item.retorno) ?? 0,
     });
   }
 
