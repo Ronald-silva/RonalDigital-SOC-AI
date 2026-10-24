@@ -153,11 +153,83 @@ prazo, nenhum status inventado.
 própria fala como fato vira contador de histórias, e o defeito só aparece no
 segundo ou terceiro turno — nunca no primeiro, que é o que se costuma testar.
 
+## ⭐ O ciclo COMPLETO pela tela — 24/10/2026, pedido SOC-0002
+
+A conversa inteira, do pedido ao SIM, com a agente conduzindo e as ferramentas
+executando. É o fecho do par: o que a tela mostrou e o que o banco registrou
+dizem a mesma coisa.
+
+### A conversa
+
+```
+Cliente:  Preciso de uma entrega.
+Agente:   Certo, Ronald! Vou registrar aqui. Qual o endereço de retirada?
+Cliente:  Rua Equador, 67, Montese.
+Agente:   Qual o endereço de entrega?
+Cliente:  Rua Cuiabá, 980, Henrique Jorge
+Agente:   Qual o nome de quem recebe a encomenda?
+Cliente:  aline
+Agente:   Resumo do pedido SOC-0002: [retirada, entrega, quem recebe]
+          Confirma a entrega? Só preciso do seu SIM.
+Cliente:  sm
+Agente:   Só preciso de um SIM claro pra confirmar a entrega SOC-0002.
+Cliente:  sim
+Agente:   SIM recebido! A Central vai criar a entrega SOC-0002.
+```
+
+### O que o banco registrou
+
+| Verificação | Resultado |
+| --- | --- |
+| Pedido | `SOC-0002` |
+| Estado final | **`TRANSFERIDO`** — o SIM foi aceito |
+| Cotação | `km = 3.628` — distância real Montese → Henrique Jorge |
+| Chamada à API | `consultar_valores`, fases `requested` e `finished`, `ok` |
+| `solicitar` | **nenhum** — conta em `observacao` (P-08) |
+| Valor dito ao cliente | **nenhum** |
+
+### As quatro propriedades que esta conversa prova
+
+**1. O valor não vazou.** Nas duas tentativas anteriores a agente disse
+"R$ 10,00" — com proibição explícita no prompt, e dez vezes errado (a cotação é
+R$ 1,00). Aqui, nada: o número **não sai mais do servidor**. A correção de
+remover o valor da resposta, em vez de proibir no texto, é o que segurou.
+
+**2. `"sm"` foi recusado.** Um erro de digitação do cliente não virou entrega: a
+agente pediu um SIM claro. É I-1 segurando o que acontece todo dia no WhatsApp.
+
+**3. O SIM válido foi aceito** e levou o pedido a `TRANSFERIDO` com ficha para a
+Central. Em observação, a API de criação **não foi chamada** — nenhum motoboy,
+nenhum débito.
+
+**4. Quatro perguntas fechadas, uma por mensagem**, como a SPEC-01 §5 desenha.
+
+### Uma falha de CONDUÇÃO registrada para não se repetir
+
+Entre a prova anterior e esta, o ambiente de teste foi desfeito **no meio** do
+teste, por orientação mal formulada de quem conduzia: as opções "terminar" e
+"parar" foram apresentadas como equivalentes quando faltava um passo.
+
+O efeito foi pior que perder tempo. Com a agente de teste arquivada, quem passou
+a atender o número foi a agente de PRODUÇÃO da instalação — que não tem as
+ferramentas de entrega. Ela conduziu a conversa inteira, apresentou um resumo,
+anunciou "R$ 10,00" e disse "já deixei registrado". **Nada foi registrado:** zero
+pedidos, zero chamadas à API.
+
+A lição não é sobre o produto, é sobre o método: **um agente sem ferramenta não
+diz "não consigo" — ele conta uma história plausível.** Quem lesse só a conversa
+teria registrado como sucesso o que não aconteceu. Por isso toda prova aqui mede
+os dois lados, e por isso o procedimento de reversão não é oferecido no meio de
+um teste.
+
 ## O que esta prova NÃO cobre
 
 - **`confirmar` não foi exercitado pela ponta**: a conta está em `observacao`, e
   nesse modo ele não chama `solicitar` por projeto (P-08). Criar entrega de
   verdade gasta saldo real e põe motoboy na rua — depende de combinar com a Jura.
-- **A cadeia de PEDIDO NOVO pela tela** — `rascunhar` → `cotar` → resumo → SIM.
-  Ela está provada pela chamada direta (acima), e pela conversa só o `consultar`
-  fechou o par. Falta o ciclo completo numa conversa.
+- **A criação REAL no sistema da Jura.** A conta está em `observacao`, e nesse
+  modo `confirmar` não chama `solicitar` por projeto (P-08). Sair disso gasta
+  saldo real e põe motoboy na rua: depende de combinar com a Jura, não de código.
+- **O preço ao cliente.** Enquanto a cotação devolver R$ 1,00 e a cobrança real
+  for R$ 9,99 (ADR-0007), nenhum valor chega à conversa — e é por isso que o
+  resumo prova pelo CÓDIGO do pedido, não pelo valor.
