@@ -15,7 +15,16 @@ export interface RetentionContext {
   timezone: string;
 }
 
-export type RetentionKind = "protection" | "compliance" | "quality";
+/**
+ * `decisao` nasceu em 24/10/2026 com um defeito que custou confiança na tela.
+ *
+ * Os outros três contam o que o SISTEMA fez: protegeu o número, cumpriu a lei,
+ * corrigiu o texto. `atendimento_humano` e `contato_pessoal` não são nada disso
+ * — são decisão de quem opera, e cabiam tão mal em `compliance` que a Inbox
+ * dizia *"o contato pediu para não receber mensagens"* sobre um cliente que
+ * tinha acabado de ser atendido por uma pessoa.
+ */
+export type RetentionKind = "protection" | "compliance" | "quality" | "decisao";
 
 export interface RetentionCopy {
   kind: RetentionKind;
@@ -27,6 +36,7 @@ const TITLES: Record<RetentionKind, string> = {
   protection: "Resposta segurada pela proteção do número",
   compliance: "Resposta bloqueada por conformidade",
   quality: "Resposta retida para correção",
+  decisao: "O assistente não responde aqui",
 };
 
 /**
@@ -76,6 +86,23 @@ export function retentionCopy(
       return make(
         "compliance",
         t("O contato pediu para não receber mensagens (opt-out). Nada será enviado a ele."),
+      );
+    // As duas abaixo caíam no `contato_bloqueado` até 24/10/2026, porque o engine
+    // colapsava três condições num booleano só. A frase de opt-out sobre um
+    // atendimento humano é o contrário do que aconteceu: alguém ASSUMIU o cliente.
+    case "atendimento_humano":
+      return make(
+        "decisao",
+        t(
+          "Este atendimento está com uma pessoa da equipe. O assistente não envia nada por cima — volta a responder quando a conversa for devolvida a ele.",
+        ),
+      );
+    case "contato_pessoal":
+      return make(
+        "decisao",
+        t(
+          "Este contato está marcado como pessoal. O assistente nunca escreve para ele — quem responde é a equipe.",
+        ),
       );
     case "lgpd_anonymized":
       return make(

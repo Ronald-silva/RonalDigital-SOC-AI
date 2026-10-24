@@ -52,7 +52,7 @@ function ctx(over: {
   return {
     now: new Date("2026-09-14T12:00:00Z"),
     body,
-    optedOut: false,
+    stopReason: null,
     provider: "waha",
     pacing: {
       knobs: PACING_DEFAULTS,

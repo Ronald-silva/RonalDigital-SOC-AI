@@ -110,7 +110,9 @@ export async function previewGateContext(
   return {
     now,
     body: '',
-    optedOut: p.context.context.contact.is_blocked,
+    // A prévia só enxerga `is_blocked` do contato carregado — e para ela isso
+    // basta: é o único dos três motivos que a simulação precisa reproduzir.
+    stopReason: p.context.context.contact.is_blocked === true ? 'contato_bloqueado' : null,
     provider: channel ? await loadChannelProvider(db, org, channel) : DEFAULT_CHANNEL_PROVIDER,
     messagingWindow: { lastInboundAt: lastInbound },
     pacing: {

@@ -7601,6 +7601,15 @@ export const DICIONARIO: Traducoes = {
   "O contato pediu para não receber mensagens (opt-out). Nada será enviado a ele.": {
     es: "El contacto pidió no recibir mensajes (opt-out). No se le enviará nada.",
   },
+  "O assistente não responde aqui": {
+    es: "El asistente no responde aquí",
+  },
+  "Este atendimento está com uma pessoa da equipe. O assistente não envia nada por cima — volta a responder quando a conversa for devolvida a ele.": {
+    es: "Esta conversación está con una persona del equipo. El asistente no envía nada por encima: vuelve a responder cuando le devuelvan la conversación.",
+  },
+  "Este contato está marcado como pessoal. O assistente nunca escreve para ele — quem responde é a equipe.": {
+    es: "Este contacto está marcado como personal. El asistente nunca le escribe: quien responde es el equipo.",
+  },
   "Este contato foi anonimizado (LGPD) — é proibido enviar qualquer mensagem a ele.": {
     es: "Este contacto fue anonimizado (LGPD). Está prohibido enviarle cualquier mensaje.",
   },

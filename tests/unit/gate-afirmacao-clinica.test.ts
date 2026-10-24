@@ -26,7 +26,7 @@ function baseCtx(overrides: Partial<GateContext> = {}): GateContext {
   return {
     now: new Date("2026-08-04T12:00:00Z"),
     body: "",
-    optedOut: false,
+    stopReason: null,
     provider: "waha",
     pacing: {
       knobs: PACING_DEFAULTS,

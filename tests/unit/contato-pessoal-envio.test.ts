@@ -7,6 +7,7 @@ import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import type { SendMessageInput } from "@/lib/schemas";
+import { motivoDeParada } from "@/lib/agent-engine/guardrails/motivo-de-parada";
 import { criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 
 /**
@@ -21,7 +22,7 @@ import { criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
  * ─── SABOTAGEM (prova no CI) ───────────────────────────────────────────────
  * - Liberar para gerente (`if role==manager skip`): o caso "todo papel" cai —
  *   a recusa está no handler, antes de qualquer olhar para o ator.
- * - Tirar o `or is_personal` do `readStopFlags`: o caso do encontro cai.
+ * - Tirar `is_personal` de `motivoDeParada`: o caso do encontro cai.
  * - Tirar a recusa do cartão: o caso do cartão cai.
  * Linha para reverter: `app/api/v1/messages/_handler.ts` (recusa + cartão) e
  * `lib/agent-engine/guardrails/before-send.ts` (encontro).
@@ -109,11 +110,30 @@ describe("cartão e encontro também vetam", () => {
     expect(src).toMatch(/row\.is_personal === true/);
   });
 
-  it("readStopFlags veta pessoal nos dois ramos (inclusive encontro)", () => {
-    const src = semComentarios(
-      fonte("lib", "agent-engine", "guardrails", "before-send.ts"),
-    );
-    expect(src).toMatch(/is_blocked or is_personal/);
-    expect(src).toMatch(/is_blocked or force_human or is_personal/);
+  /**
+   * ─── Esta cerca media o SQL, e por isso quebrou sem o defeito voltar ──────
+   *
+   * Até 24/10/2026 ela procurava as strings `is_blocked or is_personal` e
+   * `is_blocked or force_human or is_personal` dentro do `before-send.ts`.
+   * Media **presença de símbolo**, não comportamento — e quando a decisão saiu
+   * do SQL para `motivoDeParada` (a correção do falso opt-out na Inbox), ela
+   * ficou vermelha sem que pessoal tivesse deixado de ser vetado um só dia.
+   *
+   * A pergunta que ela existe para responder continua a mesma, e é boa:
+   * **pessoal é vetado nos DOIS ramos, inclusive no do encontro humano?**
+   * O que muda é que agora ela a responde chamando a regra, em vez de procurar
+   * um trecho de texto que qualquer refatoração legítima apaga.
+   */
+  it("pessoal é vetado nos dois ramos — inclusive no do encontro humano", () => {
+    const pessoal = { is_blocked: false, force_human: false, is_personal: true };
+
+    expect(motivoDeParada(pessoal)).toBe("contato_pessoal");
+    expect(motivoDeParada(pessoal, { comandoDeEncontro: true })).toBe("contato_pessoal");
+
+    // E o contraste que prova que o ramo do encontro REALMENTE é diferente —
+    // senão o caso acima passaria com os dois ramos idênticos, sem valer nada.
+    const soForcado = { is_blocked: false, force_human: true, is_personal: false };
+    expect(motivoDeParada(soForcado)).toBe("atendimento_humano");
+    expect(motivoDeParada(soForcado, { comandoDeEncontro: true })).toBeNull();
   });
 });

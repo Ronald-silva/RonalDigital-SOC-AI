@@ -26,7 +26,7 @@ const TRES = [LIST, FIND, BOOK];
 const gate = (): GateContext => ({
   now: new Date('2026-09-16T19:00:00Z'),
   body: 'Olá, posso ajudar?',
-  optedOut: false,
+  stopReason: null,
   provider: DEFAULT_CHANNEL_PROVIDER,
   messagingWindow: { lastInboundAt: new Date('2026-09-16T18:00:00Z') },
   pacing: {

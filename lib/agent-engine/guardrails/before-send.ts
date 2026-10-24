@@ -43,6 +43,7 @@ import type pg from 'pg';
 import type { ChannelSendResult } from '../channel-adapter';
 
 import type { Logger } from '../obs/logger';
+import { motivoDeParada, type BandeirasDoContato, type MotivoDeParada } from './motivo-de-parada';
 import { emitVetoActivity } from '@/lib/leads/veto-activity';
 import type { Queryable } from '../queue/queue';
 import { decidePacing } from '../pacing/engine';
@@ -85,11 +86,16 @@ export interface GateContext {
   /** corpo candidato (para o gate de spinning). */
   body: string;
   /**
-   * STOP irrevogável: `contacts.is_blocked` OR `contacts.force_human`, lidos DIRETO da
-   * fonte (mesmo banco pós-fusão — não existe mais cache) SOB o lock desta tentativa,
-   * OR o sinal lido no `get_lead_context` deste turno.
+   * POR QUE o turno para, ou `null` quando não para.
+   *
+   * Lido DIRETO da fonte (mesmo banco pós-fusão — não existe mais cache) SOB o
+   * lock desta tentativa, ou vindo do opt-out detectado no próprio turno.
+   *
+   * **Era um booleano `optedOut`**, e por isso os três motivos chegavam à tela
+   * como opt-out. Ver `motivo-de-parada.ts` — a troca é de TEXTO: as três
+   * condições barram o envio como antes.
    */
-  optedOut: boolean;
+  stopReason: MotivoDeParada | null;
   /**
    * Canal desta tentativa. Nenhum gate pergunta QUEM é o provider (invariante 1
    * de `docs/doctrine/restricao-de-canal.md`) — só o entrega a `capabilitiesOf`
@@ -340,19 +346,30 @@ export interface Gate {
   evaluate(ctx: GateContext): GateVerdict;
 }
 
+/**
+ * O que o modelo lê quando o turno para. Uma frase por motivo, porque uma frase
+ * só já mandou o modelo tratar como descadastro quem só tinha sido passado a um
+ * atendente.
+ */
+const RAZAO_DA_PARADA: Record<MotivoDeParada, string> = {
+  contato_bloqueado:
+    'o lead optou por sair do atendimento (bloqueio/opt-out irrevogável) — não é ' +
+    'possível enviar nada a ele; encerre o turno sem tentar de novo.',
+  atendimento_humano:
+    'este atendimento está com uma pessoa da equipe — ela assumiu a conversa. Não ' +
+    'envie nada por cima; encerre o turno sem tentar de novo.',
+  contato_pessoal:
+    'este contato está marcado como pessoal — o assistente nunca escreve para ele. ' +
+    'Encerre o turno sem tentar de novo.',
+};
+
 /** Gate 1 — STOP/opt-out/força-humano: veto IRREVOGÁVEL (regra dura nº 2), 1ª linha. */
 const stopGate: Gate = {
   name: 'stop',
   evaluate: (ctx) =>
-    ctx.optedOut
-      ? {
-          pass: false,
-          code: 'contato_bloqueado',
-          reason:
-            'o lead optou por sair do atendimento (bloqueio/opt-out irrevogável) — não é ' +
-            'possível enviar nada a ele; encerre o turno sem tentar de novo.',
-        }
-      : { pass: true },
+    ctx.stopReason === null
+      ? { pass: true }
+      : { pass: false, code: ctx.stopReason, reason: RAZAO_DA_PARADA[ctx.stopReason] },
 };
 
 /**
@@ -1338,14 +1355,17 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     )
       throw new Error('reply_scope_mismatch');
 
-    const optedOut =
-      args.optedOutThisTurn ||
-      (await readStopFlags(
-        client,
-        args.tenantId,
-        args.leadId,
-        meetingPolicy?.humanCommand === true || replyPolicy !== null,
-      ));
+    // `optedOutThisTurn` é opt-out de verdade: a pessoa PEDIU para sair nesta
+    // mensagem. Vence a leitura do banco porque é mais novo que ela — o INSERT
+    // de `is_blocked` pode ainda não ter chegado quando este turno lê.
+    const stopReason: MotivoDeParada | null = args.optedOutThisTurn
+      ? 'contato_bloqueado'
+      : await readStopFlags(
+          client,
+          args.tenantId,
+          args.leadId,
+          meetingPolicy?.humanCommand === true || replyPolicy !== null,
+        );
     const pacingCfg = await loadChannelKnobs(
       client,
       args.tenantId,
@@ -1391,7 +1411,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     const ctx: GateContext = {
       now: args.now,
       body: bodyDoModelo,
-      optedOut,
+      stopReason,
       provider,
       messagingWindow: { lastInboundAt, ...(args.isTemplate === true ? { isTemplate: true } : {}) },
       pacing: {
@@ -1548,21 +1568,34 @@ export async function loadChannelProvider(
   return provider === undefined ? DEFAULT_CHANNEL_PROVIDER : (provider as ChannelProvider);
 }
 
+/**
+ * As três bandeiras de `contacts`, lidas SEM colapsar.
+ *
+ * ─── Por que o SQL deixou de decidir ───────────────────────────────────────
+ *
+ * Esta consulta devolvia `(is_blocked or force_human or is_personal) as stopped`
+ * — um booleano. Ele virava sempre o código `contato_bloqueado`, e a Inbox o
+ * traduzia como *"o contato pediu para não receber mensagens (opt-out)"*, o que
+ * é **falso** para `force_human` (o atendimento foi para uma pessoa) e para
+ * `is_personal` (decisão de cadastro).
+ *
+ * Hoje o SQL só LÊ, e `motivoDeParada` decide. Duas consequências que valem o
+ * arquivo novo: a precedência entre os três motivos fica testável sem banco, e
+ * a diferença entre os dois ramos (o comando de encontro ignora `force_human`)
+ * deixa de ser duas consultas quase iguais, onde ela era fácil de perder de
+ * vista numa edição.
+ */
 async function readStopFlags(
   db: Queryable,
   organizationId: string,
   contactId: string,
   humanMeetingCommand = false,
-): Promise<boolean> {
-  // Pessoal não recebe nem via encontro (spec 21, etapa 11): o `or is_personal`
-  // vale nos DOIS ramos — o veto segue o bloqueio até aqui.
-  const { rows } = await db.query<{ stopped: boolean }>(
-    humanMeetingCommand
-      ? 'select (is_blocked or is_personal) as stopped from contacts where organization_id = $1 and id = $2'
-      : 'select (is_blocked or force_human or is_personal) as stopped from contacts where organization_id = $1 and id = $2',
+): Promise<MotivoDeParada | null> {
+  const { rows } = await db.query<BandeirasDoContato>(
+    'select is_blocked, force_human, is_personal from contacts where organization_id = $1 and id = $2',
     [organizationId, contactId],
   );
-  return rows[0]?.stopped === true;
+  return motivoDeParada(rows[0], { comandoDeEncontro: humanMeetingCommand });
 }
 
 /**

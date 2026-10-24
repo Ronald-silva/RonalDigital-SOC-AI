@@ -27,7 +27,7 @@ function contexto(now: Date, over: Partial<GateContext> = {}): GateContext {
   return {
     now,
     body: "",
-    optedOut: false,
+    stopReason: null,
     provider: DEFAULT_CHANNEL_PROVIDER,
     // O cenário do sandbox: a mensagem do cliente acabou de chegar.
     messagingWindow: { lastInboundAt: now },
@@ -164,7 +164,7 @@ describe("sandbox fora da janela de envio", () => {
     const tools = applyPreviewPolicy(
       { send_message: definicao(vi.fn()) },
       p,
-      contexto(NOITE, { optedOut: true }),
+      contexto(NOITE, { stopReason: 'contato_bloqueado' }),
       () => [],
     );
     await chamar(tools, "send_message", { body: RESPOSTA });

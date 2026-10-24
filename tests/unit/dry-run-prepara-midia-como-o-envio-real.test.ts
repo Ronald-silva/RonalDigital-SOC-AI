@@ -50,7 +50,7 @@ const SEGUNDA = `${ORG}/${PRODUTO}/66666666-7777-4888-8999-000000000000.png`;
 const gate = (): GateContext => ({
   now: new Date("2026-09-07T15:00:00Z"),
   body: "iPhone 15 por R$ 5.499",
-  optedOut: false,
+  stopReason: null,
   provider: DEFAULT_CHANNEL_PROVIDER,
   messagingWindow: { lastInboundAt: new Date("2026-09-07T14:00:00Z") },
   pacing: {

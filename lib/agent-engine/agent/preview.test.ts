@@ -9,7 +9,7 @@ import { SPINNING_DEFAULTS } from '../spinning/defaults';
 const gate = (): GateContext => ({
   now: new Date('2026-09-07T15:00:00Z'),
   body: 'Olá, posso ajudar?',
-  optedOut: false,
+  stopReason: null,
   provider: DEFAULT_CHANNEL_PROVIDER,
   messagingWindow: { lastInboundAt: new Date('2026-09-07T14:00:00Z') },
   pacing: {
@@ -65,7 +65,7 @@ describe('preview policy shares gates and contains side effects', () => {
   });
   it('uses exactly the real opt-out decision and prevents a simulated candidate too', async () => {
     const p = preview(),
-      ctx = { ...gate(), optedOut: true },
+      ctx = { ...gate(), stopReason: 'contato_bloqueado' as const },
       spy = vi.fn();
     const tools = applyPreviewPolicy({ send_message: definition(spy) }, p, ctx, () => []);
     await execute(tools, 'send_message', { body: ctx.body });

@@ -15,7 +15,7 @@ function baseCtx(over: Partial<GateContext> = {}): GateContext {
   return {
     now: AGORA,
     body: "oi",
-    optedOut: false,
+    stopReason: null,
     provider: "waha",
     pacing: {
       knobs: PACING_DEFAULTS,

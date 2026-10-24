@@ -33,7 +33,7 @@ function baseCtx(overrides: Partial<GateContext> = {}): GateContext {
   return {
     now: COMERCIAL,
     body: 'oi',
-    optedOut: false,
+    stopReason: null,
     provider: 'waha',
     pacing: {
       knobs: PACING_DEFAULTS,
