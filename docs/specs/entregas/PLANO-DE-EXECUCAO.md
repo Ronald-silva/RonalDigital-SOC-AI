@@ -270,7 +270,8 @@ para dentro por merge).
 
 ```
 A1  🔒 travada — virou pergunta à Unionsystem, junto com a D1
-A2  ⭐ bug conhecido, causa já diagnosticada, atrapalha o piloto
+A2  ✅ feita em 24/10
+B1  ⭐ a próxima — é o que se mostra ao cliente
 B1     é o que se mostra ao cliente — onde a economia dele aparece
 B2     pequena, e depende do B1
 C1     a mais longa; uma situação por sessão
@@ -288,7 +289,7 @@ tabela, então não marque o que não foi provado pela tela.**
 | Tarefa | Estado | Data | Commit / evidência |
 | --- | --- | --- | --- |
 | A1 criação no ambiente de demonstração | 🔒 travada | 24/10 | chaves publicadas mortas (§8.1); login `demo` recusa; e a demonstração roda **1.43** contra a **2.1.39** da Jura (§8.2) — virou pergunta à Unionsystem |
-| A2 falso opt-out | ⬜ aberta | — | plano escrito, código não tocado |
+| A2 falso opt-out | ✅ feita | 24/10 | `69b06e993` + `c647383eb`; tela em `evidence/a2-motivo-de-parada/`. **Falta** o turno real ponta a ponta — o README diz o que a prova não cobre |
 | B1 ficha da Central | ⬜ aberta | — | — |
 | B2 consulta de andamento | ⬜ aberta | — | depende de B1 |
 | C1 caminhos da conversa | ⬜ aberta | — | — |
