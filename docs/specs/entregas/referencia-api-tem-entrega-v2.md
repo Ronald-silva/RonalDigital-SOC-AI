@@ -579,6 +579,29 @@ devolve cotação normal no mesmo minuto. Então não é forma do corpo nem ende
 **as chaves publicadas foram revogadas ou trocadas**, e a documentação não
 acompanhou.
 
+### 8.2 ⚠️ O ambiente de demonstração roda outra VERSÃO — e isso vale mais que as chaves
+
+O rodapé das duas telas, lido em 24/10/2026:
+
+| Instância | Versão no rodapé |
+| --- | --- |
+| `entregas.juraexpress.app.br` (produção da Jura) | **2.1.39** |
+| `demo.tementrega.com.br` (demonstração) | **1.43** |
+
+**A demonstração está uma major inteira atrás da produção.** Isso muda o valor de
+testar lá, e não só o acesso: um `solicitar` bem-sucedido na 1.43 provaria que o
+NOSSO código chama certo e trata a resposta — o que não é pouco —, mas **não**
+provaria como a 2.1.39 da Jura se comporta. As duas divergências que já custaram
+conserto nesta branch (o valor de três casas, a vírgula no `retorno`) foram
+exatamente diferenças de formato entre medições; supor que duas versões distintas
+concordam é a mesma aposta, maior.
+
+Some-se a isto que o login `demo`/`demo`/`demo` **não entra** (medido em 24/10
+pelo dono do projeto: a tela pede código da empresa, usuário e senha, e recusa), e
+a Tarefa A1 deixa de ser o atalho que parecia. Ela vira pedido de conta de
+homologação à Unionsystem — a pergunta 3 da lista —, com a ressalva de perguntar
+também se a homologação roda a mesma versão da produção.
+
 **Consequência prática:** provar a criação de entrega sem tocar na conta de
 produção da Jura depende de chaves de demonstração **novas**, obtidas no painel
 (`demo`/`demo`/`demo`) ou pedidas à Unionsystem. Ver a Tarefa A1 do

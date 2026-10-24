@@ -264,9 +264,13 @@ para dentro por merge).
 
 ## Ordem recomendada e por quê
 
+> **Atualizado em 24/10:** a A1 foi medida e travou (chaves publicadas mortas,
+> login de demonstração recusa, e a instância de demonstração roda uma major
+> atrás da produção). A ordem real hoje começa na **A2**.
+
 ```
-A1  ⭐ destrava o maior bloqueio sem depender de ninguém
-A2     bug conhecido, causa já diagnosticada, atrapalha o piloto
+A1  🔒 travada — virou pergunta à Unionsystem, junto com a D1
+A2  ⭐ bug conhecido, causa já diagnosticada, atrapalha o piloto
 B1     é o que se mostra ao cliente — onde a economia dele aparece
 B2     pequena, e depende do B1
 C1     a mais longa; uma situação por sessão
@@ -283,7 +287,7 @@ tabela, então não marque o que não foi provado pela tela.**
 
 | Tarefa | Estado | Data | Commit / evidência |
 | --- | --- | --- | --- |
-| A1 criação no ambiente de demonstração | ⬜ aberta | 24/10 | chaves publicadas **medidas e mortas** (ref. §8.1); aguarda chaves do painel |
+| A1 criação no ambiente de demonstração | 🔒 travada | 24/10 | chaves publicadas mortas (§8.1); login `demo` recusa; e a demonstração roda **1.43** contra a **2.1.39** da Jura (§8.2) — virou pergunta à Unionsystem |
 | A2 falso opt-out | ⬜ aberta | — | plano escrito, código não tocado |
 | B1 ficha da Central | ⬜ aberta | — | — |
 | B2 consulta de andamento | ⬜ aberta | — | depende de B1 |
