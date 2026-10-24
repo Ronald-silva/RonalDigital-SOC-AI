@@ -266,7 +266,7 @@ nenhum `solicitar`. Ela fechou quatro itens e esbarrou num bloqueio.
 | O que a sondagem fecha | Estado |
 | --- | --- |
 | Se `application/json` também é aceito | **Fechado \[Obs\]**: o cabeçalho é ignorado, o corpo cru é que vale (§5) |
-| Código HTTP de sucesso e de erro | **Fechado \[Obs\]**: sempre 200; quem decide é `msg` (§7) |
+| Código HTTP de sucesso e de erro | **Fechado \[Obs\]**: quem decide é `msg`, nunca o código (§7). 200 em erro E 500 com corpo vazio, os dois medidos |
 | Envelope do erro | **Fechado \[Obs\]**: `{"msg":["<texto>"]}`, o mesmo do sucesso |
 | Tempo real de resposta | **Fechado \[Obs\]**: 0,21 s a 0,33 s; o timeout de 15 s tem folga (§6) |
 | Qual par de chaves de teste está ativo | **Bloqueado**: os três pares publicados devolvem `Chave da empresa invalida!` |
@@ -294,6 +294,6 @@ chave à Unionsystem é o caminho crítico do Estágio 2.
 | \[NC\] Limite de requisições da API | Unionsystem; hoje o módulo não paraleliza chamadas |
 
 **Fechados pela sondagem de 20/10/2026 \[Obs\]**, e por isso fora da tabela: o
-encoding (corpo cru, cabeçalho ignorado), o código HTTP (sempre 200, inclusive em
-erro), o envelope do erro, e o tempo de resposta — que confirmou o timeout de 15 s
+encoding (corpo cru, cabeçalho ignorado), o código HTTP (irrelevante para o
+veredito: 200 em erro e 500 com corpo vazio, os dois medidos), o envelope do erro, e o tempo de resposta — que confirmou o timeout de 15 s
 como folgado, então ele deixa de ser \[Proj\] a revisar.

@@ -172,7 +172,7 @@ criado no sistema da Unionsystem. Autorizada pelo dono do projeto.
 
 | Medição | Resultado | Vira |
 | --- | --- | --- |
-| **Erro vem com HTTP 200** | Todas as nove respostas, inclusive as de erro, vieram `HTTP 200` | **O código HTTP não é o sinal de sucesso.** O veredito é `msg` |
+| **Erro vem com HTTP 200** | As nove respostas da sondagem, inclusive as de erro, vieram `HTTP 200` | **O código HTTP não é sinal de sucesso.** O veredito é `msg`. ⚠️ Mas 200 também **não é garantido** — ver §7.7 |
 | **Envelope do erro** | `{"msg":["<texto do erro>"]}` — mesmo envelope do sucesso, com outro conteúdo | Fecha o \[NC\] "formato do erro" no que diz respeito ao envelope |
 | **`Content-Type` é irrelevante** | `application/json` e `application/x-www-form-urlencoded` deram resposta **idêntica** | O servidor lê o **corpo cru** e faz `json_decode`. O cabeçalho não é consultado |
 | **Corpo em campo de formulário quebra** | `json=…`, `data=…` e campos planos (`empresaid=…&clienteid=…`) devolveram `JSON_ERROR_SYNTAX` | Confirma a regra da SPEC-03 §5: o corpo vai **cru**, nunca em campo de formulário |
@@ -463,6 +463,37 @@ Quem tivesse escrito código contra a documentação leria `undefined`.
 **Os dois endereços voltam em formatos DIFERENTES na mesma resposta**: o de
 coleta com traço (`RUA X, 1 - BAIRRO , CIDADE - CE, BRAZIL`) e o de entrega só
 com vírgulas. Mais uma razão para nunca comparar endereço enviado com devolvido.
+
+## 7.7 ⚠️ HTTP 500 com corpo VAZIO existe — 24/10/2026
+
+A §7.1 dizia que todas as respostas vinham com `HTTP 200`. Isso valia para as
+nove chamadas da sondagem e **não é regra**.
+
+Medido em 24/10, num `consultar_valores` com os endereços de uma entrega real
+(os mesmos que o `consultar` daquela entrega devolveu, convertidos para o formato
+de vírgulas):
+
+```
+[HTTP=500]
+(corpo vazio — nenhum `msg`, nenhum JSON)
+```
+
+**O que isto muda e o que NÃO muda:**
+
+- **Não muda** a regra do veredito: `msg` continua sendo quem decide, e um `200`
+  continua não provando nada. O 500 só acrescenta que **o contrário também vale**
+  — há casos em que a API nem chega a responder no envelope dela.
+- **Muda** a afirmação "sempre 200", que era generalização de nove medições.
+
+**O Gateway já tratava este caso**, e isso foi verificado depois do fato: corpo
+vazio não casa com nenhum esquema, vira `nao_entendido`, e o pedido vai à Central
+sem preço. Em `solicitar` viraria `INCERTO`, nunca `REJEITADO`. É a falha fechada
+da SPEC-03 §7 funcionando num caso que ninguém tinha previsto.
+
+**O que NÃO se sabe:** se o 500 é do endereço (o de coleta tem vírgula dupla e
+espaço antes dela na forma original), se é intermitente, ou se é de algum estado
+do servidor. Uma única medição não distingue. **Vale repetir antes de levar à
+Unionsystem como defeito.**
 
 ## 8. Ambiente de demonstração
 

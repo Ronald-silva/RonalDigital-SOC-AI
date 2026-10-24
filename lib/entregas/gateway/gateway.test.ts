@@ -304,6 +304,15 @@ describe("veredito de consultar_valores (medido na instância da Jura, 21/10/202
     }
   });
 
+  it("⭐ HTTP 500 com corpo VAZIO não vira preço — medido na API da Jura em 24/10", () => {
+    // A referência §7.1 dizia "sempre 200", generalizando nove medições. O 500
+    // com corpo vazio apareceu depois, num trajeto real. O Gateway já tratava:
+    // corpo que não é JSON não casa com esquema nenhum.
+    const v = lerConsultarValores("");
+    expect(v.tipo).toBe("nao_entendido");
+    expect(v).not.toHaveProperty("dados");
+  });
+
   it("erro declarado continua sendo reconhecido como erro", () => {
     expect(lerConsultarValores(ERRO_DE_CHAVE)).toMatchObject({
       tipo: "erro_declarado",
