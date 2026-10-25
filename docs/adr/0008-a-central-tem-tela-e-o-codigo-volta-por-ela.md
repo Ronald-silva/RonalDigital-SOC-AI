@@ -71,7 +71,7 @@ razão. A escrita é uma instrução só, com `tem_entrega_cod is null` no WHERE
 código se escreve UMA vez, e a segunda tentativa recusa em vez de sobrescrever.
 E `TRANSFERIDO` ganhou **uma** saída, não um caminho de volta: um pedido que foi
 à Central não volta a `RASCUNHO`, a `COTADO` nem a `ENVIANDO`
-(`tests/unit/../estados.test.ts`, caso "TRANSFERIDO só sai por CRIADO").
+(`lib/entregas/estados.test.ts`, caso "TRANSFERIDO só sai por CRIADO").
 
 ## Opções consideradas
 

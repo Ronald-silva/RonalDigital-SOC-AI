@@ -179,8 +179,21 @@ revelar que ele existe** — "não achei esse pedido na sua conta" responde o me
 para código inexistente e para código alheio.
 
 **Status não é traduzido** enquanto a tabela código → texto estiver vazia
-(SPEC-03 §7, I-5). A saída traz o status cru para o registro e, para o cliente, a
-frase de que a Central confirma.
+(SPEC-03 §7, I-5). A saída traz o status cru para o registro e, para o cliente, o
+`descstatus` que a API escreveu (referência §7.6.1).
+
+**Sem status não se promete nada.** Até 25/10/2026 a tool mandava o modelo dizer
+*"a Central confirma"* em cinco pontos — pedido sem código, API fora do ar,
+resposta ilegível, `descstatus` ausente e a lista inteira. O prompt do agente
+proíbe essa frase POR NOME (*"NÃO EXISTE nenhum processo rodando por trás desta
+conversa"*), e a tool venceu o prompt, como sempre vence: medido pela tela, um
+pedido **`ABANDONADO`** foi narrado ao cliente como *"a Central ainda está
+confirmando… assim que tiver novidade, te aviso"*.
+
+Hoje cada estado tem a sua frase, e a Central só é citada em `TRANSFERIDO` e
+`INCERTO` — os dois em que existe mesmo uma pessoa com a ficha na mão. Regra pura
+e cercada em `lib/entregas/tools/situacao-sem-codigo.ts`; prova em
+`evidence/b2-andamento-da-entrega/`.
 
 ## 6. `limits` da conta, com Zod
 

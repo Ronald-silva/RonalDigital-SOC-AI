@@ -253,6 +253,19 @@ export async function gravarCodigoDaEntrega(
   return rows.length > 0;
 }
 
+/**
+ * ISO-8601 UTC, como o resto do produto (CLAUDE.md, §API REST).
+ *
+ * Era `String(created_at)`: o `pg` devolve `Date`, e `String()` de um `Date`
+ * dá `"Fri Oct 23 2026 21:04:00 GMT-0300 (Horário Padrão de Brasília)"` — dia da
+ * semana e mês em INGLÊS, com o fuso do servidor, num campo que vai para um
+ * modelo que fala português e narra a data ao cliente. Ao lado dele, no mesmo
+ * objeto, `consultado_em` já era ISO: dois carimbos, dois formatos.
+ */
+function emIso(valor: unknown): string {
+  return valor instanceof Date ? valor.toISOString() : new Date(String(valor)).toISOString();
+}
+
 export interface EntregaDaConta {
   readonly seq: number;
   readonly refCode: string;
@@ -286,7 +299,7 @@ export async function entregasDaConta(
     refCode: String(l.ref_code),
     state: l.state as EstadoDeEntrega,
     cod: l.tem_entrega_cod ? String(l.tem_entrega_cod) : null,
-    criadaEm: String(l.created_at),
+    criadaEm: emIso(l.created_at),
   }));
 }
 
@@ -318,6 +331,6 @@ export async function entregaDaConta(
     refCode: String(l.ref_code),
     state: l.state as EstadoDeEntrega,
     cod: l.tem_entrega_cod ? String(l.tem_entrega_cod) : null,
-    criadaEm: String(l.created_at),
+    criadaEm: emIso(l.created_at),
   };
 }

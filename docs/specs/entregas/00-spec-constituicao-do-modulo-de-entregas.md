@@ -25,7 +25,7 @@ Dez princípios. Violar qualquer um é defeito, não escolha de implementação.
 | --- | --- | --- |
 | P-01 | O TEM ENTREGA é a fonte oficial de preço, saldo, débito, status e entrega. O SOC IA não calcula frete, não guarda saldo e não despacha. | Nenhuma tabela de preço, carteira ou motoboy no schema |
 | P-02 | O modelo propõe, o código decide. O LLM nunca chama a API, nunca vê credencial e nunca escolhe o `clienteid`. | Credencial resolvida dentro do handler pela organização; nenhuma tool tem campo de credencial |
-| P-03 | Nunca inventar preço, saldo, prazo, disponibilidade ou status. Só se afirma o que a API devolveu, com a hora da consulta. | Valor e status vêm só do resultado da tool; status desconhecido vira "a Central confirma" |
+| P-03 | Nunca inventar preço, saldo, prazo, disponibilidade ou status. Só se afirma o que a API devolveu, com a hora da consulta. | Valor e status vêm só do resultado da tool; sem status, a tool diz a SITUAÇÃO do pedido por estado — e nenhuma delas promete retorno, aviso ou prazo (`lib/entregas/tools/situacao-sem-codigo.ts`) |
 | P-04 | Cobrança só depois de confirmação explícita, validada em código. | Invariante I-1 |
 | P-05 | Cada solicitação cria no máximo uma entrega. `solicitar` nunca é reenviado automaticamente. | Invariantes I-2 e I-3 |
 | P-06 | Autorização por empresa e contato. A consulta só aceita códigos registrados para aquela conta. | Tabela contato ↔ conta; invariante I-4 |

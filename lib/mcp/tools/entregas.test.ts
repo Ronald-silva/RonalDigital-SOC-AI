@@ -49,6 +49,8 @@ function bancoComConta(
   opcoes: {
     emMontagem?: Record<string, unknown> | null;
     entrega?: Record<string, unknown> | null;
+    /** O que `entregasDaConta` devolve — o `consultar` SEM argumento. */
+    lista?: Record<string, unknown>[];
     handoffPendente?: boolean;
   } = {},
 ) {
@@ -82,6 +84,7 @@ function bancoComConta(
     }
     if (texto.includes("agent_inbox_items")) return opcoes.handoffPendente ? [{ "?column?": 1 }] : [];
     if (texto.includes("ref_code = $3")) return opcoes.entrega ? [opcoes.entrega] : [];
+    if (texto.includes("order by created_at desc")) return opcoes.lista ?? [];
     return [];
   };
 }
@@ -508,7 +511,9 @@ describe("consultar (SPEC-04 §5.5)", () => {
     const r = (await crmEntregasConsultar.handler({ pedido: "7" } as never, ctx())) as Record<string, unknown>;
 
     expect(r.andamento).toBeNull();
-    expect(String(r.mensagem)).toContain("Central");
+    // A API respondeu e não disse a etapa — isso se diz como é, e se refaz.
+    expect(String(r.mensagem)).toContain("não informou o andamento");
+    expect(String(r.mensagem)).toContain("NÃO prometa retorno");
   });
 
   it("entrega sem código do TEM ENTREGA não consulta a API", async () => {
@@ -520,6 +525,89 @@ describe("consultar (SPEC-04 §5.5)", () => {
 
     expect(r.andamento).toBeNull();
     expect(chamarFake).not.toHaveBeenCalled();
+  });
+
+  /* ── O achado da B2, medido pela tela em 25/10/2026 ───────────────────────
+   *
+   * Perguntado pelo `SOC-0001`, que está **ABANDONADO**, o agente respondeu ao
+   * cliente: *"a Central ainda está confirmando com a transportadora. Assim que
+   * tiver novidade, te aviso."* Nada daquilo era verdade — e a frase saiu da
+   * TOOL, que mandava dizer "a Central confirma" para os dez estados e não
+   * repassava nenhum deles. Conversa inteira em
+   * `evidence/b2-andamento-da-entrega/`. */
+  it("⭐ B2: pedido ABANDONADO não é narrado como em andamento na Central", async () => {
+    bancoComConta({
+      entrega: { seq: 1, ref_code: "SOC-0001", state: "ABANDONADO", tem_entrega_cod: null, created_at: "2026-10-23T20:25:19Z" },
+    });
+
+    const r = (await crmEntregasConsultar.handler({ pedido: "1" } as never, ctx())) as Record<string, unknown>;
+
+    expect(chamarFake, "sem código não há o que perguntar à API").not.toHaveBeenCalled();
+    expect(r.andamento).toBeNull();
+    expect(String(r.situacao)).toContain("encerrado");
+    expect(JSON.stringify(r).toLowerCase(), "a Central não está com pedido abandonado").not.toContain("central");
+  });
+
+  it("⭐ B2: estados diferentes sem código dão RESPOSTAS diferentes", async () => {
+    const situacaoDe = async (state: string) => {
+      bancoComConta({
+        entrega: { seq: 1, ref_code: "SOC-0001", state, tem_entrega_cod: null, created_at: "2026-10-23T20:25:19Z" },
+      });
+      const r = (await crmEntregasConsultar.handler({ pedido: "1" } as never, ctx())) as Record<string, unknown>;
+      return String(r.situacao);
+    };
+
+    const vistas = [
+      await situacaoDe("ABANDONADO"),
+      await situacaoDe("TRANSFERIDO"),
+      await situacaoDe("INCERTO"),
+      await situacaoDe("COTADO"),
+    ];
+
+    // Era UMA frase para todos — o defeito em forma de asserção.
+    expect(new Set(vistas).size).toBe(4);
+  });
+
+  it("⭐ B2: NENHUMA resposta de `consultar` promete aviso futuro", async () => {
+    const proibidas = /te aviso|vou retornar|assim que tiver|aguarde|em breve|vai confirmar/i;
+
+    // (a) com andamento de verdade
+    bancoComConta({
+      entrega: { seq: 7, ref_code: "SOC-0007", state: "CRIADO", tem_entrega_cod: "1253243", created_at: "2026-10-21T00:00:00Z" },
+    });
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: '{"msg":["OK"],"dados":{"codigo":"1253243","status":"A","descstatus":"Solicitado"}}',
+      httpStatus: 200, duracaoMs: 120, tentativas: 1,
+    });
+    const comAndamento = await crmEntregasConsultar.handler({ pedido: "7" } as never, ctx());
+
+    // (b) a API fora do ar
+    chamarFake.mockResolvedValue({ desfecho: "timeout", corpo: "", httpStatus: null, duracaoMs: 15000, tentativas: 2 });
+    const semApi = (await crmEntregasConsultar.handler({ pedido: "7" } as never, ctx())) as Record<string, unknown>;
+
+    // (c) a lista
+    bancoComConta({ lista: [{ seq: 7, ref_code: "SOC-0007", state: "CRIADO", tem_entrega_cod: "1253243", created_at: "2026-10-21T00:00:00Z" }] });
+    const lista = await crmEntregasConsultar.handler({} as never, ctx());
+
+    for (const r of [comAndamento, semApi, lista]) {
+      expect(JSON.stringify(r)).not.toMatch(proibidas);
+    }
+    // Falha de leitura NÃO é "a Central confirma": ninguém foi avisado.
+    expect(String(semApi.mensagem)).toContain("não consegui falar com o sistema");
+    expect(String(semApi.mensagem)).toContain("NÃO prometa retorno");
+  });
+
+  it("⭐ B2: `criada_em` é ISO-8601, não o `Date` em locale do servidor", async () => {
+    bancoComConta({
+      entrega: { seq: 7, ref_code: "SOC-0007", state: "TRANSFERIDO", tem_entrega_cod: null, created_at: new Date("2026-10-23T21:04:00Z") },
+    });
+
+    const r = (await crmEntregasConsultar.handler({ pedido: "7" } as never, ctx())) as Record<string, unknown>;
+
+    expect(r.criada_em).toBe("2026-10-23T21:04:00.000Z");
+    // O que saía antes: "Fri Oct 23 2026 … (Horário Padrão de Brasília)".
+    expect(String(r.criada_em)).not.toMatch(/GMT|Oct|Fri/);
   });
 });
 

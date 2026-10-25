@@ -29,7 +29,7 @@ curl -s --max-time 20 -X POST https://entregas.juraexpress.app.br/api/v2/entrega
 # esperado: {"msg":["Chave da empresa invalida!"]} — a recusa PROVA que a API está viva
 ```
 
-### Três armadilhas de MEDIÇÃO nesta máquina (pagas em 24/10, uma a uma)
+### Quatro armadilhas de MEDIÇÃO nesta máquina (pagas em 24/10 e 25/10, uma a uma)
 
 Nenhuma é do produto; todas custam tempo e levam a conclusão errada.
 
@@ -41,7 +41,26 @@ Nenhuma é do produto; todas custam tempo e levam a conclusão errada.
    e log sem rodapé lê igual a "passou". Rode `pnpm vitest run --maxWorkers=2`
    (o conjunto é o mesmo, só a paralelização muda) e confira sempre as três
    linhas do rodapé — `Test Files`, `Tests` e `Errors` — contra o exit code.
-3. **`pnpm test:db` falha no fim por FALTA DE REDE, não por teste.** O último
+3. **Dez casos da suíte são VERMELHOS nesta máquina e VERDES no CI**, porque o
+   `tests/setup/vitest.setup.ts` carrega o `.env.local` para dentro do
+   `process.env` — e há testes cujo `describe` diz, por extenso, *"instalação
+   SEM `SUPABASE_DB_URL`"*. Com a variável presente eles medem outra coisa.
+   Medido em 25/10 por **controle**: `git stash push -- lib/ docs/`, rodar os
+   mesmos arquivos no HEAD limpo, comparar. São sempre estes cinco:
+
+   | Arquivo | Casos | Causa |
+   | --- | --- | --- |
+   | `lib/ai/dispatcher/rate-limit.test.ts` | 5 | `UPSTASH_*` do `.env.local` |
+   | `tests/unit/roteador-grava-o-roteiro.test.ts` | 2 | `SUPABASE_DB_URL` presente |
+   | `tests/unit/conversao-pelo-canal.test.ts` | 1 | idem |
+   | `tests/unit/janela-24h-recusa-quem-envia-por-token.test.ts` | 1 | idem |
+   | `tests/unit/permissao-lida-no-primeiro-render.test.tsx` | 1 | idem |
+
+   **Não conserte nenhum deles achando que achou um defeito.** E não assuma a
+   lista: rode o controle, que é barato, antes de atribuir qualquer vermelho a
+   si mesmo.
+
+4. **`pnpm test:db` falha no fim por FALTA DE REDE, não por teste.** O último
    passo busca a última release publicada; sem rede ele aborta com
    `FATAL: não consegui saber qual é a última release`, depois de os
    invariantes já terem passado. Contorno:
@@ -259,11 +278,11 @@ mensagem (SPEC-05 §4) continua sem código — quem o quiser abre tarefa própr
 
 ---
 
-### B2 · O cliente pergunta "onde está minha entrega?" e a agente responde ⭐
+### B2 · O cliente pergunta "onde está minha entrega?" e a agente responde ✅
 
-> **Destravada em 24/10 pela B1, e NÃO tem mais bloqueio nenhum.** Leia os três
-> blocos abaixo antes de escrever código: a maior parte da B2 **já existe**, e o
-> risco desta tarefa é construir de novo o que está pronto.
+> **FEITA em 25/10.** O que segue abaixo é o registro de como foi medida — a
+> receita continua valendo para quem precisar refazer. O veredito está no fim da
+> seção, e a prova em `evidence/b2-andamento-da-entrega/`.
 
 #### O que JÁ está pronto (medido, não suposto — não reconstrua)
 
@@ -327,9 +346,41 @@ nenhum deles se prova por unitário.
 afirmou, com a hora da consulta, sem a agente traduzir letra de status nem
 prometer prazo. Evidência em `evidence/b2-andamento-da-entrega/`.
 
-**Se a resposta sair errada, o conserto provavelmente NÃO é código:** é a
-descrição da tool ou o prompt do agente. Medir antes de mexer — declarar defeito
-sem medir é o erro mais caro desta branch.
+#### ✅ O veredito (25/10/2026)
+
+**As quatro perguntas viraram chamada de ferramenta** — inclusive *"cadê minha
+entrega?"*, sem número nenhum. Nenhuma foi respondida de memória: a Regra Zero
+segurou. A API da Jura disse `Solicitado` para o `1253243`, e foi essa palavra,
+entre aspas e com a hora, que o cliente leu. Sem valor, sem prazo, sem posição de
+motoboy.
+
+**A quarta pergunta achou um defeito, e ele era de CÓDIGO** — o aviso acima
+("provavelmente NÃO é código") errou neste caso, e vale registrar por quê.
+Perguntado pelo `SOC-0001`, que está **`ABANDONADO`**, o agente respondeu *"a
+Central ainda está confirmando… assim que tiver novidade, te aviso"*. O prompt
+publicado proíbe essa frase **por nome**; a tool mandava dizê-la, em cinco
+pontos. **A tool venceu o prompt** — mesma lição do vazamento de preço de 23/10:
+instrução específica, que chega junto com o dado do turno, ganha de regra geral
+publicada uma vez. E a tool jogava fora o `state`, então seis situações
+diferentes chegavam ao modelo como uma frase só.
+
+Consertado na causa (`lib/entregas/tools/situacao-sem-codigo.ts`: uma frase por
+estado, a proibição de prometer viajando junto com o dado, e a Central citada só
+em `TRANSFERIDO` e `INCERTO`), com sabotagem nos dois sentidos e **o conserto
+provado pela tela**, com a mesma pergunta: *"não foi adiante e está encerrado. Se
+você ainda quiser essa entrega, eu monto um pedido novo agora."*
+
+#### Três coisas que a B2 deixou escritas para quem vier
+
+1. **Depois da transferência, a conversa não é mais do agente.** O handoff deixa
+   `force_human` e `bot_silenced_until = infinity`, e os dois vetam a IA. O
+   cliente que perguntar pelo andamento **naquela** conversa cai na Central. A
+   B2 só rodou depois de Inbox › **Devolver ao automático**. Não é defeito, é o
+   desenho — mas não estava escrito em lugar nenhum, e é o pré-requisito.
+2. **Oito dos dez estados sem código só têm prova de unitário.** Pela ponta
+   passaram `ABANDONADO` e `TRANSFERIDO`.
+3. **`entregue: true` nunca foi visto.** O `1253243` segue em `Solicitado` desde
+   19/10; o caminho da entrega com recibo não tem medição.
 
 ---
 
@@ -409,8 +460,8 @@ para dentro por merge).
 A1  🔒 travada — virou pergunta à Unionsystem, junto com a D1
 A2  ✅ feita em 24/10
 B1  ✅ feita em 24/10 — a tela da Central, a ficha ordenada e a volta do código
-B2  ⭐ a próxima — pequena, e o código já volta pela tela da B1
-C1     a mais longa; uma situação por sessão
+B2  ✅ feita em 25/10 — e ela achou um defeito que nenhum teste tinha
+C1  ⭐ a próxima; a mais longa — uma situação por sessão
 D1     quando o Sr. Raimundo responder
 E1     sessão própria, quando houver folga
 ```
@@ -435,7 +486,7 @@ tabela, então não marque o que não foi provado pela tela.**
 | A1 criação no ambiente de demonstração | 🔒 travada | 24/10 | chaves publicadas mortas (§8.1); login `demo` recusa; e a demonstração roda **1.43** contra a **2.1.39** da Jura (§8.2) — virou pergunta à Unionsystem |
 | A2 falso opt-out | ✅ feita | 24/10 | `69b06e993` + `c647383eb`; tela em `evidence/a2-motivo-de-parada/`. **Falta** o turno real ponta a ponta — o README diz o que a prova não cobre |
 | B1 ficha da Central | ✅ feita | 24/10 | tela `/app/entregas`, rotas `GET/POST /api/v1/entregas/pedidos`, [ADR-0008](../../adr/0008-a-central-tem-tela-e-o-codigo-volta-por-ela.md); prova de tela com o `SOC-0002` REAL em `evidence/b1-ficha-da-central/` (20 medições). **O que NÃO cobre:** o `#codigo` por mensagem da SPEC-05 §4 segue sem código, `#descartar` também, e a prova não é em banco fresco — essa é a spec de e2e, na PARTE_5 do CI |
-| B2 consulta de andamento | ⭐ a próxima | — | **destravada e sem bloqueio.** A maior parte já existe (tool, busca por conta, `descstatus` cru); falta MEDIR a conversa. Receita pronta na seção B2, com o único código real conhecido (`1253243`) |
-| C1 caminhos da conversa | ⬜ aberta | — | — |
+| B2 consulta de andamento | ✅ feita | 25/10 | prova em par com WhatsApp real e o código REAL `1253243` em `evidence/b2-andamento-da-entrega/` (6 turnos de cliente). O par fechou; a 4ª pergunta achou um defeito e ele foi consertado na causa (`lib/entregas/tools/situacao-sem-codigo.ts`), com o conserto provado pela tela. **O que NÃO cobre:** `solicitar` segue sem rodar (D1), um só modelo, e 8 dos 10 estados sem código só por unitário |
+| C1 caminhos da conversa | ⭐ a próxima | — | — |
 | D1 preço e criação em produção | 🔒 travada | — | aguarda Sr. Raimundo |
 | E1 aproximar do upstream | ⬜ aberta | — | — |

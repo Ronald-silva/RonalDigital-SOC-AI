@@ -1,0 +1,75 @@
+### sem argumento (lista) — "cadê minha entrega?"
+{
+  "entregas": [
+    {
+      "pedido": 2,
+      "ref_code": "SOC-0002",
+      "codigo": "1253243",
+      "criada_em": "Fri Oct 23 2026 21:04:00 GMT-0300 (Horário Padrão de Brasília)"
+    },
+    {
+      "pedido": 1,
+      "ref_code": "SOC-0001",
+      "codigo": null,
+      "criada_em": "Fri Oct 23 2026 17:25:19 GMT-0300 (Horário Padrão de Brasília)"
+    }
+  ],
+  "observacao": "o andamento de cada uma é confirmado pela Central."
+}
+
+### "status do 2" -> pedido "2"
+{
+  "encontrada": true,
+  "pedido": 2,
+  "ref_code": "SOC-0002",
+  "codigo": "1253243",
+  "criada_em": "Fri Oct 23 2026 21:04:00 GMT-0300 (Horário Padrão de Brasília)",
+  "andamento": "Solicitado",
+  "consultado_em": "2026-10-25T10:29:25.227Z",
+  "entregue": false,
+  "mensagem": "diga o andamento com a hora da consulta. NÃO prometa prazo, posição do motoboy nem previsão de chegada — a API não devolve isso."
+}
+
+### pelo ref_code -> "SOC-0002"
+{
+  "encontrada": true,
+  "pedido": 2,
+  "ref_code": "SOC-0002",
+  "codigo": "1253243",
+  "criada_em": "Fri Oct 23 2026 21:04:00 GMT-0300 (Horário Padrão de Brasília)",
+  "andamento": "Solicitado",
+  "consultado_em": "2026-10-25T10:29:25.319Z",
+  "entregue": false,
+  "mensagem": "diga o andamento com a hora da consulta. NÃO prometa prazo, posição do motoboy nem previsão de chegada — a API não devolve isso."
+}
+
+### pelo código da transportadora -> "1253243"
+{
+  "encontrada": true,
+  "pedido": 2,
+  "ref_code": "SOC-0002",
+  "codigo": "1253243",
+  "criada_em": "Fri Oct 23 2026 21:04:00 GMT-0300 (Horário Padrão de Brasília)",
+  "andamento": "Solicitado",
+  "consultado_em": "2026-10-25T10:29:25.422Z",
+  "entregue": false,
+  "mensagem": "diga o andamento com a hora da consulta. NÃO prometa prazo, posição do motoboy nem previsão de chegada — a API não devolve isso."
+}
+
+### pedido SEM código (SOC-0001) -> "1"
+{
+  "encontrada": true,
+  "pedido": 1,
+  "ref_code": "SOC-0001",
+  "codigo": null,
+  "criada_em": "Fri Oct 23 2026 17:25:19 GMT-0300 (Horário Padrão de Brasília)",
+  "andamento": null,
+  "mensagem": "este pedido ainda não foi criado no sistema da transportadora."
+}
+
+### pedido inexistente -> "99"
+{
+  "encontrada": false,
+  "mensagem": "não achei esse pedido na conta deste cliente. Confirme o número com ele."
+}
+

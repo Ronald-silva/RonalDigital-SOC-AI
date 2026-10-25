@@ -35,6 +35,7 @@ import { canonicalizarPayload, payloadHash, transicionar } from "@/lib/entregas/
 import type { EstadoDeEntrega } from "@/lib/entregas/estados";
 import { lerLimites, tetoEmCentavos } from "@/lib/entregas/limites";
 import { valorParaOCliente } from "@/lib/entregas/tools/dinheiro";
+import { situacaoSemCodigo } from "@/lib/entregas/tools/situacao-sem-codigo";
 import { criarRascunho } from "@/lib/entregas/rascunho";
 import {
   conversaAbertaDoContato,
@@ -436,10 +437,12 @@ export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
   name: "crm_entregas_consultar",
   description:
     "Mostra as entregas da conta deste cliente e consulta o andamento no sistema da " +
-    "transportadora. Use quando ele perguntar 'status do 7', 'minhas entregas' ou citar um " +
-    "código. Diga o andamento EXATAMENTE como vier em `andamento`, com a hora da consulta — e " +
-    "quando ele vier vazio, diga que a Central confirma. NUNCA prometa prazo, posição do " +
-    "motoboy nem previsão de chegada: a API não devolve isso.",
+    "transportadora. Use quando ele perguntar 'status do 7', 'minhas entregas', 'cadê minha " +
+    "entrega' ou citar um código. Diga o andamento EXATAMENTE como vier em `andamento`, com a " +
+    "hora da consulta. Quando `andamento` vier vazio, diga o que vier em `situacao` e nada " +
+    "além disso. NUNCA prometa prazo, posição do motoboy, previsão de chegada NEM AVISO " +
+    "FUTURO: a API não devolve as três primeiras, e não existe ninguém para dar a quarta — " +
+    "quem volta a esta conversa é o cliente ou a Central, nunca um processo automático.",
   inputSchema: consultarShape,
   category: "read",
   requiresRole: "agent",
@@ -454,7 +457,13 @@ export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
         const lista = await entregasDaConta(db, ctx.organizationId, conta.accountId, LIMITE_DA_LISTA);
         return {
           entregas: lista.map((e) => ({ pedido: e.seq, ref_code: e.refCode, codigo: e.cod, criada_em: e.criadaEm })),
-          observacao: "o andamento de cada uma é confirmado pela Central.",
+          // ⚠️ Esta linha dizia "o andamento de cada uma é confirmado pela
+          // Central" — falso para toda entrega COM código, que é justamente a
+          // que a API sabe responder. Quem lista não consultou nada ainda: o
+          // andamento sai de uma segunda chamada, por pedido.
+          observacao:
+            "esta lista NÃO traz andamento. Para saber o de uma, chame esta ferramenta de novo " +
+            "com o número do pedido. Não prometa aviso nem prazo.",
         };
       }
 
@@ -476,10 +485,12 @@ export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
         criada_em: achada.criadaEm,
       };
 
-      // Sem código do TEM ENTREGA não há o que perguntar: a entrega ainda não
-      // foi criada lá (está em montagem, transferida ou incerta).
+      // Sem código do TEM ENTREGA não há o que perguntar à API — mas HÁ o que
+      // dizer ao cliente, e isso depende do ESTADO (ver `situacao-sem-codigo`).
+      // Esta linha devolvia uma frase só para os dez estados, e um pedido
+      // ABANDONADO chegou ao cliente como "a Central está confirmando".
       if (!achada.cod) {
-        return { ...base, andamento: null, mensagem: "este pedido ainda não foi criado no sistema da transportadora." };
+        return { ...base, andamento: null, ...situacaoSemCodigo(achada.state) };
       }
 
       const resposta = await chamar(db, {
@@ -488,13 +499,20 @@ export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
         operacao: "consultar",
         dados: { entrega: achada.cod },
       });
+      // ⚠️ As duas frases abaixo mandavam "diga que a Central confirma", e
+      // ninguém confirmava: a consulta falhou aqui dentro e nenhuma pessoa foi
+      // avisada. O cliente desligava esperando um retorno que não existia.
+      // Falha de leitura se diz como falha de leitura, e ela se refaz na hora.
+      const NAO_CONSEGUI =
+        "não consegui falar com o sistema da transportadora agora. Diga isso ao cliente e " +
+        "ofereça consultar de novo em seguida — NÃO prometa retorno, aviso nem prazo.";
       if (resposta.desfecho !== "ok") {
-        return { ...base, andamento: null, mensagem: "não consegui consultar o andamento agora. Diga que a Central confirma." };
+        return { ...base, andamento: null, mensagem: NAO_CONSEGUI };
       }
 
       const veredito = lerConsultar(resposta.corpo, achada.cod);
       if (veredito.tipo !== "ok") {
-        return { ...base, andamento: null, mensagem: "não consegui ler o andamento. Diga que a Central confirma." };
+        return { ...base, andamento: null, mensagem: NAO_CONSEGUI };
       }
 
       // `andamentoNarravel` devolve o que a API escreveu (`descstatus`), nunca
@@ -509,8 +527,11 @@ export const crmEntregasConsultar: McpToolDefinition<typeof consultarShape> = {
         // (ADR-0007 e a medição de 23/10: centavos crus viram preço errado dito
         // ao cliente). Quem precisa dele é a reconciliação, não a conversa.
         mensagem: andamento
-          ? "diga o andamento com a hora da consulta. NÃO prometa prazo, posição do motoboy nem previsão de chegada — a API não devolve isso."
-          : "a API não disse o andamento. Diga que a Central confirma, sem supor.",
+          ? "diga o andamento com a hora da consulta. NÃO prometa prazo, posição do motoboy, " +
+            "previsão de chegada nem aviso futuro — a API não devolve os três primeiros, e " +
+            "ninguém avisa o cliente sozinho."
+          : "a transportadora não informou o andamento desta entrega agora. Diga isso e ofereça " +
+            "consultar de novo — não invente etapa e NÃO prometa retorno, aviso nem prazo.",
       };
     });
   },

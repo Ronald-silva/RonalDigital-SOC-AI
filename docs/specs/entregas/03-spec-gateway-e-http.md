@@ -163,8 +163,11 @@ como falha de leitura: é barato de checar e fecha a porta para resposta trocada
 
 **O `status` não é traduzido.** Enquanto a lista de valores e o significado forem
 \[NC\] (referência §4), nenhum valor vira frase ao cliente — nem o `"C"` que aparece
-no exemplo. A agente diz que a Central confirma o andamento (P-03, I-5). Traduzir
-"C" por palpite seria inventar status, que é o que P-03 proíbe por nome.
+no exemplo. O que a agente repassa é o `descstatus`, que a API escreve por extenso
+(referência §7.6.1); sem ele, ela diz que a transportadora não informou o andamento
+agora e oferece consultar de novo — **não** que alguém vai confirmar depois, porque
+ninguém vai (SPEC-04 §5.5). Traduzir "C" por palpite seria inventar status, que é o
+que P-03 proíbe por nome.
 
 O que o `consultar` entrega hoje, com segurança: que a entrega **existe** com aquele
 código, e os campos que voltam literais (`data_recibo` e `hora_recibo` preenchidos

@@ -3496,3 +3496,52 @@ do commit (resposta perdida, processo reiniciado) e retomada pela segunda tentat
 partir da lápide, com o 500 que não diz "nada foi apagado": medida por unidade em
 `lib/tenants/exclusao.test.ts` e `…/delete/route.test.ts`, e o inventário da lápide em
 `tests/invariants/gestao-de-tenants.test.ts`.
+
+---
+
+## J43 · Módulo de ENTREGAS — o cliente pergunta pelo andamento `[P1]`
+
+> Módulo **opcional** (ADR-0005), do fork. Nada aqui existe numa instalação que
+> não o instalou. O plano da frente é
+> [`docs/specs/entregas/PLANO-DE-EXECUCAO.md`](../specs/entregas/PLANO-DE-EXECUCAO.md).
+
+Medido em 25/10/2026 (Tarefa B2) com **WhatsApp real**, o pedido `SOC-0002` que
+saiu de mensagem crua no Estágio 3, e o código **REAL** `1253243` da instância da
+Jura. Prova em par, os dois lados: `evidence/b2-andamento-da-entrega/`.
+
+| # | Caso | Expectativa | Resultado |
+|---|------|-------------|-----------|
+| J43.1 | "cadê minha entrega?", sem citar número | chama a ferramenta e repassa o `descstatus` da API, literal, com a hora | **PASS** — `"Solicitado"`, 4/4 turnos viraram chamada de ferramenta |
+| J43.2 | "status do 2" / pelo `ref_code` / pelo código | os três acham a mesma entrega, pela CONTA (I-4) | **PASS** (lado da ferramenta, 6 chamadas diretas) |
+| J43.3 | "já saiu?" | não promete prazo, posição do motoboy nem previsão | **PASS** |
+| J43.4 | Pergunta por pedido **sem** código do TEM ENTREGA | diz a situação VERDADEIRA daquele estado, sem prometer retorno | 🔴 **FALHOU e foi consertado** — ver abaixo |
+| J43.5 | Valor em reais na conversa | nenhum (ADR-0007) | **PASS** |
+| J43.6 | Pergunta na conversa logo após a transferência | — | **não chega ao agente**: o handoff deixa `force_human` + `bot_silenced_until = infinity`. Só depois de Inbox › "Devolver ao automático". É o desenho, não defeito — mas é pré-requisito e não estava escrito |
+
+### 🔴 J43.4 — a tool venceu o prompt, e o cliente ouviu uma promessa falsa
+
+Perguntado pelo `SOC-0001`, que está **`ABANDONADO`**, o agente respondeu: *"a
+Central ainda está confirmando com a transportadora. Assim que tiver novidade, te
+aviso."* Nada era verdade — o pedido não foi adiante e não existe processo que
+avise ninguém.
+
+O prompt publicado proíbe a frase **por nome** (*"NUNCA diga … 'a Central vai
+confirmar' ou 'te aviso quando sair'"*). A ferramenta mandava dizê-la, em cinco
+pontos, e **a ferramenta venceu**: instrução específica, que chega junto com o
+dado do turno, ganha de regra geral publicada uma vez. É a mesma lição do
+vazamento de preço de 23/10 — proibir no texto é mole, o que segura é o servidor
+não mandar.
+
+Segunda metade da causa: a tool lia `state` e **não o repassava**, então seis
+situações diferentes chegavam ao modelo como uma frase só.
+
+Conserto em `lib/entregas/tools/situacao-sem-codigo.ts` (uma frase por estado, a
+proibição viajando junto com o dado, a Central só em `TRANSFERIDO` e `INCERTO`),
+cercado por unitário e **provado pela tela com a mesma pergunta**: *"não foi
+adiante e está encerrado. Se você ainda quiser essa entrega, eu monto um pedido
+novo agora."*
+
+Não coberto: `solicitar` nunca rodou (conta em `observacao` — Tarefa D1); um só
+modelo (`deepseek-v4-pro`); oito dos dez estados sem código só por unitário; e
+`entregue: true` nunca foi visto, porque o `1253243` segue em `Solicitado` desde
+19/10.
