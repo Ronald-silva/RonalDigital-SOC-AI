@@ -452,10 +452,22 @@ leu trouxe **a coleta da Rua Equador e a Aline intactas**. Sob o código antigo
 aquela chamada as teria zerado, e o `pedir_confirmacao` não teria passado.
 Transcrição e chamadas em `evidence/c1-corrigir-sem-perder/tela-conversa-real.txt`.
 
-**O que a tela NÃO cobriu:** `observacao` e `descricao` — justamente os de perda
-silenciosa — ficaram fora do roteiro real; para eles valem a medição direta e os
-unitários. E nenhum "SIM" foi dado (a conta está em `observacao`; o `SOC-0009`
-ficou em `AGUARDANDO_CONFIRMACAO`).
+**E o caso mais destrutivo passou na ponta:** `{"observacao": "Encomenda frágil…"}`
+sozinha, sobre um pedido JÁ COMPLETO. Sob o código antigo aquela chamada teria
+apagado os CINCO outros campos. O cliente leu o resumo inteiro, com o ⚠️ frágil.
+
+**O ciclo fechou na Central** (Playwright, `innerText`, nunca a olho): a ficha
+do `SOC-0009` em `/app/entregas` traz coleta, entrega, responsável e a
+observação, o endereço antigo não aparece, e o valor está rotulado como cotação.
+Captura em `evidence/c1-corrigir-sem-perder/tela-central-ficha-completa.png`.
+
+E o **"sim"** do cliente levou a `TRANSFERIDO` com **zero chamadas de
+`solicitar`** à API — a trava de `mode = 'observacao'` segurou como desenhada,
+e nenhum motoboy foi disparado.
+
+**O que a tela NÃO cobriu:** `descricao` (mesmo tratamento no código e nos
+testes que a `observacao`, mas não passou pela ponta) e, claro, a criação da
+entrega na transportadora, que segue travada na D1.
 
 **⭐ A lição que sobrevive, e é a terceira vez que esta branch a paga:
 instrução na descrição da tool não é contrato.** O vazamento de preço (23/10) e
@@ -580,7 +592,7 @@ tabela, então não marque o que não foi provado pela tela.**
 | A2 falso opt-out | ✅ feita | 24/10 | `69b06e993` + `c647383eb`; tela em `evidence/a2-motivo-de-parada/`. **Falta** o turno real ponta a ponta — o README diz o que a prova não cobre |
 | B1 ficha da Central | ✅ feita | 24/10 | tela `/app/entregas`, rotas `GET/POST /api/v1/entregas/pedidos`, [ADR-0008](../../adr/0008-a-central-tem-tela-e-o-codigo-volta-por-ela.md); prova de tela com o `SOC-0002` REAL em `evidence/b1-ficha-da-central/` (20 medições). **O que NÃO cobre:** o `#codigo` por mensagem da SPEC-05 §4 segue sem código, `#descartar` também, e a prova não é em banco fresco — essa é a spec de e2e, na PARTE_5 do CI |
 | B2 consulta de andamento | ✅ feita | 25/10 | prova em par com WhatsApp real e o código REAL `1253243` em `evidence/b2-andamento-da-entrega/` (6 turnos de cliente). O par fechou; a 4ª pergunta achou um defeito e ele foi consertado na causa (`lib/entregas/tools/situacao-sem-codigo.ts`), com o conserto provado pela tela. **O que NÃO cobre:** `solicitar` segue sem rodar (D1), um só modelo, e 8 dos 10 estados sem código só por unitário |
-| C1 caminhos da conversa | ⏳ 1 de 5 | 25/10 | **situação 1 ("muda de ideia no meio")**: medida, defeito real, consertado na causa em `mesclarPedido` — o pedido perdia 5 de 6 campos a cada correção, 4 em silêncio. Medição nos dois lados (ferramenta + as 24 chamadas reais do modelo) em `evidence/c1-corrigir-sem-perder/`. Provada pela tela com WhatsApp real: 6 de 6 chamadas com só o delta, e o resumo manteve coleta e responsável na mudança de ideia. **O que NÃO cobre:** `observacao`/`descricao` na ponta (ficaram fora do roteiro), nenhum SIM dado, e as outras 4 situações seguem abertas |
+| C1 caminhos da conversa | ⏳ 1 de 5 | 25/10 | **situação 1 ("muda de ideia no meio")**: medida, defeito real, consertado na causa em `mesclarPedido` — o pedido perdia 5 de 6 campos a cada correção, 4 em silêncio. Medição nos dois lados (ferramenta + as 24 chamadas reais do modelo) em `evidence/c1-corrigir-sem-perder/`. Provada pela tela com WhatsApp real: **6 chamadas de `rascunhar` com um campo cada e zero reenvios**; a mudança de ideia e a `observacao` sozinha preservaram tudo, e a ficha chegou completa à Central (captura). O "sim" foi a `TRANSFERIDO` sem nenhum `solicitar`. **O que NÃO cobre:** `descricao` na ponta, a criação na transportadora (D1), e as outras 4 situações da C1 |
 | C1-b `rascunhar` sem novidade derruba a cotação | ⬜ aberta | 25/10 | achado lateral da C1, **medido e não consertado de propósito** — a guarda mexe no token de confirmação (I-1) e pede medição própria. Saída em `evidence/c1-corrigir-sem-perder/achado-lateral-chamada-sem-novidade.txt` |
 | D1 preço e criação em produção | 🔒 travada | — | aguarda Sr. Raimundo |
 | E1 aproximar do upstream | ⬜ aberta | — | — |

@@ -1,0 +1,13 @@
+### A ficha na Central — medida por ferramenta (Playwright, innerText), 25/10 12:19 UTC
+### tela http://192.168.18.4:3000/app/entregas, sessão de admin@admin.com por link de acesso único
+
+1_url_apos_login: http://192.168.18.4:3000/app/inbox
+2_url_da_tela: http://192.168.18.4:3000/app/entregas
+3_SOC-0009: true
+3_coleta_rua_equador (Rua Equador, 67, Montese): true   <- PRESERVADA
+3_entrega_av_beira_mar (Av. Beira Mar, 1000, Meireles): true
+3_responsavel_aline: true   <- PRESERVADO
+3_observacao_fragil: true   <- o campo de perda SILENCIOSA
+3_entrega_ANTIGA_nao_aparece (Rua Cuiabá): false   <- ausente, como deve
+
+Captura: tela-central-ficha-completa.png

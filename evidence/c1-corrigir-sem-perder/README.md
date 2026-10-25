@@ -161,7 +161,7 @@ assignable to type 'never'`.
 
 ---
 
-## 5a. ⭐ A PROVA PELA TELA — WhatsApp real, 25/10 às 12:10–12:14 UTC
+## 5a. ⭐ A PROVA PELA TELA — WhatsApp real, 25/10 às 12:10–12:16 UTC
 
 Transcrição completa, com as chamadas de ferramenta do mesmo intervalo, em
 [`tela-conversa-real.txt`](tela-conversa-real.txt). Cliente `+5585991993833`,
@@ -181,7 +181,13 @@ automático, worker reconstruído com a correção.
 12:14:12  rascunhar  {"endereco_entrega": "Av. Beira Mar, 1000, Meireles"}     ← A MUDANÇA DE IDEIA
 12:14:14  cotar      {}
 12:14:16  pedir_confirmacao {}
+12:15:44  rascunhar  {"observacao": "Encomenda frágil, precisa ter muito cuidado"}  ← antes: apagava TUDO
+12:15:46  cotar      {}
+12:15:48  pedir_confirmacao {}
+12:16:16  confirmar  {"mensagem_do_cliente": "sim"}
 ```
+
+**Seis chamadas de `rascunhar` com UM campo cada, e zero reenvios.**
 
 **Nenhum reenvio em lugar nenhum.** O padrão é idêntico ao de 24/10 (as 24
 chamadas da §3), com uma diferença: ali a 5ª chamada era o reenvio que salvava o
@@ -212,6 +218,59 @@ No banco, depois da mudança: `state = AGUARDANDO_CONFIRMACAO`, cotação nova
 (`km: 6.955…`, da API real da Jura, para o endereço novo), payload com os seis
 campos coerentes.
 
+### ⭐ E o caso mais destrutivo de todos: `observacao` sozinha num pedido COMPLETO
+
+```
+12:15:21  cliente: exclame uma observação especificando que a encomenda é frágil. precisa ter muito cuidado
+12:15:44  TOOL rascunhar {"observacao": "Encomenda frágil, precisa ter muito cuidado"}
+12:15:52  agente:  Anotei a observação de frágil 👍 Pedido SOC-0009:
+                   📍 Coleta: Rua Equador, 67, Montese (Ronald)
+                   📍 Entrega: Av. Beira Mar, 1000, Meireles (Aline)
+                   🛵 Moto
+                   ⚠️ Encomenda frágil, muito cuidado
+```
+
+**Sob o código antigo essa chamada teria apagado os CINCO outros campos**,
+deixando só a observação — e o pedido, incotável, faria a agente perguntar tudo
+de novo. É o caso que a §2 mediu pela ferramenta, agora exercitado na ponta.
+
+### O "sim" — e a trava de `observacao` segurando
+
+```
+12:15:58  cliente: sim
+12:16:16  TOOL confirmar {"mensagem_do_cliente": "sim"}
+12:16:20  agente:  Já estou chamando alguém da equipe para falar com você.
+```
+
+Pedido a **`TRANSFERIDO`**, sem código da transportadora. **Zero chamadas de
+`solicitar`** à API da Jura em todo o intervalo — só três `consultar_valores`
+(as cotações), todas `ok`/`200`. A trava de `mode = 'observacao'` segurou como
+desenhada, e nenhum motoboy foi disparado.
+
+### ⭐ A Central recebeu a ficha COMPLETA — a tela, medida por ferramenta
+
+Captura em [`tela-central-ficha-completa.png`](tela-central-ficha-completa.png),
+medições em [`tela-central-medicoes.txt`](tela-central-medicoes.txt)
+(Playwright lendo `innerText`, nunca a olho — `/app/entregas`, sessão de
+`admin@admin.com` por link de acesso único).
+
+| Na ficha da Central | |
+| --- | --- |
+| `SOC-0009` na fila | ✅ |
+| Coleta `Rua Equador, 67, Montese` | ✅ **preservada** |
+| Entrega `Av. Beira Mar, 1000, Meireles` | ✅ a nova |
+| Responsável `Aline` | ✅ **preservado** |
+| Observação `frágil` | ✅ **o campo de perda silenciosa** |
+| Endereço antigo `Rua Cuiabá` | ✅ **ausente**, como deve |
+
+E o valor aparece rotulado — *"Cotou R$ 1,00 … este valor é a cotação, não o
+preço a cobrar"* —, fora de tudo o que os botões copiam (ADR-0007, na tela
+também).
+
+**É o ciclo inteiro:** o cliente mudou de ideia duas vezes e acrescentou uma
+observação, e a Central recebeu a ficha certa, sem a pessoa ter de ler a
+conversa.
+
 ### O par fechou
 
 | | Pela ferramenta (§2) | Pela tela (aqui) |
@@ -220,17 +279,19 @@ campos coerentes.
 | O modelo manda só o delta | — (medido em §3) | **sim, 6 de 6 chamadas** |
 | Reenvio necessário | não | **não** |
 | Valor em reais dito ao cliente | nenhum | **nenhum** (ADR-0007 segurou, com a cotação em R$ 1,00 na resposta) |
+| `observacao` sozinha não apaga o resto | sim | **sim** |
+| `solicitar` chamado | não | **não** — a trava de `observacao` segurou |
 
 ### O que a prova de tela NÃO cobriu
 
-- **`observacao` e `descricao` não foram exercitados na ponta.** O roteiro real
-  não incluiu "frágil, ligar ao chegar", e eles são justamente os de perda
-  silenciosa. Para eles valem a medição direta da §2 e os unitários — não a tela.
-- **Nenhum "SIM" foi dado.** A conta está em `observacao` e a confirmação levaria
-  a `solicitar`, que segue travado (D1). O `SOC-0009` ficou em
-  `AGUARDANDO_CONFIRMACAO`.
-- **Sem captura de tela do telefone.** A transcrição vem do banco, que é o
-  registro autoritativo das mensagens; a foto da conversa, não.
+- **`descricao` não foi exercitada na ponta.** A `observacao` foi (acima); a
+  `descricao` tem o mesmo tratamento no código e os mesmos testes, mas não
+  passou pela tela.
+- **Nenhuma entrega foi criada na transportadora.** O "sim" levou a
+  `TRANSFERIDO`, não a `solicitar` — a conta está em `observacao` e a D1 segue
+  travada. O ciclo provado termina na Central, como hoje ele termina em produção.
+- **A transcrição vem do banco, não de captura do telefone.** Conferida contra
+  o que o dono colou da própria conversa: bate caractere por caractere.
 
 ---
 
@@ -270,7 +331,7 @@ O rodapé fecha com a sonda (`10 failed` contra `grep FAIL` = 10) e não há lin
 
 ---
 
-## 6. Achado lateral — registrado, NÃO consertado
+## 7. Achado lateral — registrado, NÃO consertado
 
 Medição em
 [`achado-lateral-chamada-sem-novidade.txt`](achado-lateral-chamada-sem-novidade.txt).
@@ -298,7 +359,7 @@ COTADO era pior: apagava o payload inteiro. Hoje ele só gasta uma cotação.
 
 ---
 
-## 6. O que esta prova NÃO cobre
+## 8. O que esta prova NÃO cobre
 
 - **A prova pela tela cobriu a mudança de ideia, não os campos silenciosos.**
   Ver o fim da §5a: `observacao` e `descricao` ficaram fora do roteiro real.
