@@ -118,6 +118,35 @@ a cotação e volta a `RASCUNHO` (SPEC-02 §3).
 **`veiculo` não é campo de entrada.** O piloto é moto, fixo em código. Deixá-lo
 na tool permitiria ao modelo pedir utilitário, que é fora do perfil (SPEC-00 §1).
 
+#### ⭐ A entrada é o DELTA, e o pedido mora no banco
+
+**Campo que a chamada não trouxer fica como está.** O pedido é o payload gravado
+com a entrada por cima (`mesclarPedido`, em `lib/entregas/tools/montagem.ts`).
+Para trocar um campo, manda-se o valor novo; campo em branco é "o cliente não
+disse isto agora", nunca "apague".
+
+⚠️ **Até 25/10/2026 era o contrário, e isso perdia dado do cliente.** A tool
+montava o payload a partir da ENTRADA sozinha e o regravava inteiro, confiando
+numa frase da própria descrição — *"chame de novo acrescentando o que ele
+disse"* — para o modelo reenviar tudo a cada chamada.
+
+O modelo não faz isso. Medido nas **24 chamadas reais** registradas em
+`api_audit_log` (4 conversas de WhatsApp): ele manda **só o campo que acabou de
+aprender**, um por vez. Cada chamada dessas apagava a anterior.
+
+Os quatro campos de `OBRIGATORIOS` se recuperavam por acidente, porque `falta`
+reclamava até o modelo reenviar tudo — ao custo de uma ida e volta e de perguntar
+ao cliente o que ele já havia respondido. `observacao`, `descricao` e todo campo
+que o padrão da conta completa **não aparecem em `falta`**: a perda deles era
+silenciosa, e o `endereco_coleta` não ficava vazio — ele voltava para o
+`retirada_padrao` da conta, com `falta: []` e `pronto_para_cotar: true`. O pedido
+seguia para a Central afirmando um endereço de coleta que o cliente não pediu.
+
+É a Regra Zero (SPEC-01 §5) aplicada ao servidor: o rascunho mora no banco
+justamente porque estado em conversa é estado que o modelo inventa — e exigir o
+reenvio devolvia a ele a guarda do estado. Medição e sabotagem em
+`evidence/c1-corrigir-sem-perder/`.
+
 ### 5.2 `crm_entregas_cotar` (F4)
 
 **Entrada: nenhuma.** A cotação usa os endereços do rascunho da conversa. Aceitar

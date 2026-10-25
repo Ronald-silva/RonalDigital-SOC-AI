@@ -1,0 +1,241 @@
+# C1 · situação 1 — "cliente muda de ideia no meio"
+
+- **Data:** 2026-10-25
+- **Onde:** stack local (`http://192.168.18.4:3000`), conta `Jura Express (conta de teste)` em `observacao`, contato real do WhatsApp (`5e1a05d9…`)
+- **Tarefa:** [C1 do plano de execução](../../docs/specs/entregas/PLANO-DE-EXECUCAO.md) — a primeira linha da tabela
+- **Veredito:** **não funcionava, e foi consertado na causa.** O defeito era pior do que a linha do plano supunha: não era só a conversa ficar confusa, era o pedido perder dado — quatro campos **em silêncio**
+
+---
+
+## 0. A regra desta tarefa, cumprida: medir antes de consertar
+
+O plano é explícito — *"declarar defeito sem medir é o erro mais caro desta
+branch"*. Então a ordem aqui foi: ler o código, formar **uma** hipótese, medir
+nos dois lados, e só então mexer.
+
+---
+
+## 1. A hipótese, lida no código
+
+`crm_entregas_rascunhar` monta o payload a partir da **entrada** da chamada
+(`montar(input, …)`) e o regrava inteiro (`regravarPayload`). Em lugar nenhum ele
+é mesclado com o payload que já estava gravado. A descrição da tool pedia ao
+modelo que reenviasse tudo a cada chamada:
+
+> "Chame de novo a cada resposta dele, acrescentando o que ele disse."
+
+Isto é instrução de prompt sustentando um contrato de servidor — a mesma forma
+do vazamento de preço de 23/10 e da promessa de aviso de 25/10. Nos dois casos
+**a ferramenta venceu o prompt**. Aqui era o contrário: o servidor dependia de o
+modelo obedecer.
+
+---
+
+## 2. O lado da FERRAMENTA — o servidor perde o dado?
+
+Saída bruta em [`tool-direto-antes.txt`](tool-direto-antes.txt). Pedido ditado
+completo numa chamada; segunda chamada trazendo **só o endereço corrigido**, que
+é o que "mudar de ideia no meio" quer dizer.
+
+| Campo | Antes da correção | Aparece em `falta`? |
+| --- | --- | --- |
+| `endereco_coleta` | **PERDIDO** → voltou para o `retirada_padrao` da conta | **NÃO — silenciosa** |
+| `responsavel_coleta` | **PERDIDO** → voltou para o nome do contato | **NÃO — silenciosa** |
+| `responsavel_entrega` | **PERDIDO** → vazio | sim |
+| `observacao` ("frágil, ligar ao chegar") | **PERDIDO** → vazio | **NÃO — silenciosa** |
+| `descricao` ("caixa com 2 garrafas") | **PERDIDO** → vazio | **NÃO — silenciosa** |
+
+**Cinco de seis campos perdidos, quatro deles sem nada na resposta dizendo ao
+modelo que haviam mudado.** O `endereco_coleta` é o caro: ele não fica vazio, ele
+**troca de valor** — o endereço que o cliente ditou é substituído pelo padrão da
+conta, e o pedido segue para a Central com `falta: []` e
+`pronto_para_cotar: true`. O motoboy iria ao lugar errado, e nenhuma tela diria
+que o cliente havia pedido outro.
+
+---
+
+## 3. O lado do MODELO — ele manda só o delta?
+
+Esta é a metade que decide se o defeito é observado ou só latente, e **ela já
+estava medida**: as chamadas de ferramenta ficam registradas em `api_audit_log`
+com os argumentos. Registro inteiro em
+[`chamadas-reais-do-modelo.txt`](chamadas-reais-do-modelo.txt) — **24 chamadas
+reais de `rascunhar`, de 4 conversas de WhatsApp.**
+
+A sequência de 24/10, 00:04–00:06, é o padrão e aparece nas quatro conversas:
+
+```
+00:04:00  {}
+00:04:50  {"endereco_coleta": "Rua Equador, 67, Montese"}        ← grava a coleta
+00:06:12  {"endereco_entrega": "Rua Cuiabá, 980, Henrique Jorge"} ← APAGA a coleta
+00:06:43  {"responsavel_entrega": "aline"}                        ← APAGA a entrega
+00:06:45  {coleta, entrega, responsável}                          ← reenvia tudo, e SALVA
+```
+
+**O modelo manda só o campo que acabou de aprender, um por vez.** Em 7 das 24
+chamadas a entrada tinha um único campo. Ele não desobedece por desleixo: é o
+comportamento natural de quem acabou de ouvir uma informação nova.
+
+E o módulo funcionava **por acidente**: o `falta` reclamava até o modelo
+reenviar tudo (a quinta chamada, 2 segundos depois). Por isso o `SOC-0002`
+chegou a `TRANSFERIDO` e por isso nenhuma prova anterior pegou o defeito.
+
+O acidente só cobre os **quatro campos obrigatórios**. `observacao`, `descricao`
+e todo campo que o padrão da conta completa **não entram em `falta`** — para
+eles não havia reclamação nenhuma, e a perda era definitiva.
+
+Medido também: **nenhuma** das 24 chamadas trouxe campo vazio. O modelo manda o
+que aprendeu; vazio deliberado não existe no caminho real.
+
+---
+
+## 4. O conserto, na causa
+
+`mesclarPedido`, em `lib/entregas/tools/montagem.ts`: **o pedido é o que já está
+gravado, com o que o cliente acabou de dizer por cima.** Campo que a chamada não
+trouxe fica como estava; campo que ela trouxe vence. Em branco é "não disse
+agora", nunca "apague" — porque apagamento deliberado não existe nas 24 chamadas
+medidas, e tratá-lo assim só abriria um caminho para um modelo desleixado
+destruir dado que o cliente ditou.
+
+Três decisões que valem registro:
+
+1. **`veiculo` fica FORA da mescla.** Ele é fixo em código (SPEC-04 §5.1). Uma
+   mescla genérica, varrendo as chaves do payload gravado, o traria de volta
+   como se o cliente o tivesse escolhido.
+2. **A descrição da tool passou a dizer a verdade:** "mandando SÓ o que ele
+   acabou de dizer: o que você NÃO mandar fica como está". Em vez de pedir ao
+   modelo um comportamento que ele não tem, o servidor passou a suportar o que
+   ele faz.
+3. **Cerca de compilação.** Campo novo em `PedidoDoCliente` que não entre na
+   lista da mescla quebra o `typecheck` — senão ele seria perdido em silêncio na
+   primeira correção do cliente, que é exatamente o defeito consertado.
+
+### Depois
+
+[`tool-direto-depois.txt`](tool-direto-depois.txt) — mesma medição, mesmos
+textos:
+
+```
+endereco_coleta:     intacto -> "Av. Santos Dumont, 3131, Aldeota"
+responsavel_coleta:  intacto -> "Dona Lucia"
+responsavel_entrega: intacto -> "Maria"
+observacao:          intacto -> "frágil, ligar ao chegar"
+descricao:           intacto -> "caixa com 2 garrafas"
+falta: []   pronto_para_cotar: true
+```
+
+### E a sequência real, reproduzida
+
+[`replay-da-sequencia-real-depois.txt`](replay-da-sequencia-real-depois.txt) — as
+quatro chamadas de 24/10, com os valores de verdade, **parando antes do reenvio
+de 00:06:45**:
+
+| Depois da 4ª chamada | Antes | Depois |
+| --- | --- | --- |
+| `payload` | só `responsavel_entrega` | coleta + entrega + responsável |
+| `falta` | `[endereco_coleta, endereco_entrega]` | `[]` |
+| `pronto_para_cotar` | `false` | **`true`** |
+
+**O reenvio que salvava o pedido deixou de ser necessário.** O pedido fica
+inteiro na chamada em que o cliente termina de falar — uma ida e volta a menos
+na conversa, que é a meta da SPEC-01 §1.
+
+---
+
+## 5. Os testes, e a sabotagem
+
+- `lib/entregas/tools/montagem.test.ts` — 5 casos novos na função pura
+- `lib/mcp/tools/entregas.test.ts` — 3 casos novos no handler, um deles medindo
+  o que vai para o **banco** (o `set payload =`), que é o que o turno seguinte lê
+
+**Sabotagem, com previsão escrita antes de rodar:** revertendo só a linha do
+handler (`mesclarPedido(…)` → `input`), previ **2** vermelhos dos 3 — o terceiro,
+do veículo, passa de qualquer jeito porque `veiculo` é fixo. Medido: `Tests 2
+failed | 35 passed`, e os dois nomeados foram os dois previstos.
+
+**A cerca de compilação também foi sabotada:** acrescentar
+`ponto_de_referencia?: string` a `PedidoDoCliente` sem pô-lo na mescla produz
+`lib/entregas/tools/montagem.ts(56,7): error TS2322: Type 'true' is not
+assignable to type 'never'`.
+
+---
+
+## 5b. Os gates
+
+| Gate | Resultado |
+| --- | --- |
+| `pnpm typecheck` | **exit 0**, limpo |
+| `pnpm lint` | **0 erros** (539 avisos, todos pré-existentes); nenhum nos arquivos tocados |
+| `pnpm lint:channels` | ok, nenhum novo |
+| `pnpm vitest run --maxWorkers=2` (suíte inteira) | `Test Files 5 failed \| 2205 passed`, `Tests 10 failed \| 23280 passed`, **sem linha `Errors`**, exit 1 |
+| pré-voo do contribuidor | sem achado atribuível a esta mudança |
+
+⚠️ **O exit 1 da suíte não é desta mudança, e isto foi MEDIDO aqui, não herdado
+da nota antiga.** Os 10 casos vermelhos caem em 5 arquivos, nenhum deles tocado
+por este PR. O controle de 30 segundos — tirar o `.env.local` do caminho —
+separa as duas causas:
+
+```
+$ mv .env.local .env.local.aside
+$ pnpm vitest run --maxWorkers=2 <os 5 arquivos>
+  Test Files  1 failed | 4 passed (5)
+       Tests  1 failed | 41 passed (42)
+       FAIL  tests/unit/conversao-pelo-canal.test.ts
+$ mv .env.local.aside .env.local     # conferido idêntico por md5 e diff
+```
+
+**9 dos 10 são o `.env.local` vazando** para dentro de testes que dependem da
+AUSÊNCIA de uma variável (`rate-limit` 5 casos por `UPSTASH_*`,
+`roteador-grava-o-roteiro` 2 por `SUPABASE_DB_URL`, mais
+`janela-24h-recusa-quem-envia-por-token` e `permissao-lida-no-primeiro-render`).
+**O décimo, `conversao-pelo-canal`, é vermelho de verdade e vem da `main` do
+produto** — falha também sem `.env.local`.
+
+O rodapé fecha com a sonda (`10 failed` contra `grep FAIL` = 10) e não há linha
+`Errors`: o exit 1 está inteiramente explicado.
+
+---
+
+## 6. Achado lateral — registrado, NÃO consertado
+
+Medição em
+[`achado-lateral-chamada-sem-novidade.txt`](achado-lateral-chamada-sem-novidade.txt).
+
+Com a mescla, uma chamada que não traz campo novo produz o **mesmo** payload —
+mas o handler chama `regravarPayload` de todo jeito, e ele limpa a cotação e o
+token e volta o estado a `RASCUNHO`. Medido sobre um pedido `COTADO`:
+
+```
+rascunhar({})  ->  payload_hash IDÊNTICO, cotação derrubada, COTADO -> RASCUNHO
+```
+
+O modelo chama `rascunhar({})` de verdade — 4 das 24 chamadas registradas —, mas
+sempre **no início** da conversa, quando ainda não há cotação. Então o caminho
+medido aqui não foi observado na ponta.
+
+**Por que não consertei junto:** a guarda óbvia (não regravar quando o hash não
+muda) mexe exatamente no ponto que derruba o token de confirmação, e esse token é
+o invariante **I-1** — um SIM antigo não pode valer para um pedido que mudou.
+Afrouxá-lo por engano vale mais caro que a cotação desperdiçada. Isso pede
+medição e sabotagem próprias, não um "já que estou aqui".
+
+**Isto não é regressão da mescla.** Antes dela, `rascunhar({})` sobre um pedido
+COTADO era pior: apagava o payload inteiro. Hoje ele só gasta uma cotação.
+
+---
+
+## 6. O que esta prova NÃO cobre
+
+- **A prova pela TELA está pendente** (DoD 12). O par exige o turno real de
+  WhatsApp, e mensagem de cliente sai do telefone do dono — automação não a
+  envia. As duas metades da ferramenta estão medidas; falta a terceira, que é a
+  única que pega prompt que não chama a tool.
+- **As outras quatro linhas da C1 seguem sem medição:** áudio, endereço errado
+  corrigido depois, abandono e volta duas horas depois, e duas entregas na mesma
+  mensagem. A linha "endereço errado e corrige depois" usa o **mesmo mecanismo**
+  desta e deve estar coberta pelo mesmo conserto — mas *deve estar* não é
+  *medido*, e ela continua aberta no plano.
+- **Um só modelo.** `deepseek-v4-pro`. As 24 chamadas do registro são todas dele.
+- **`solicitar` continua sem rodar** (D1, travada na Jura). O pedido inteiro
+  chega à Central, não à API.

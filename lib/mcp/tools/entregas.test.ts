@@ -263,6 +263,76 @@ describe("sem contato do turno, ninguém pede entrega", () => {
   });
 });
 
+describe("⭐ a correção de um campo não apaga o resto (medido em 25/10/2026)", () => {
+  // As 24 chamadas REAIS de `rascunhar` registradas em `api_audit_log`, de 4
+  // conversas de WhatsApp, mostram o modelo mandando **só o campo que acabou de
+  // aprender** — `{"responsavel_entrega":"aline"}`, sozinho. O payload era
+  // regravado inteiro a partir da entrada, então cada chamada dessas apagava a
+  // anterior.
+  const COM_TUDO = {
+    ...EM_MONTAGEM,
+    payload: {
+      // DIFERENTE do `retirada_padrao` do fake de propósito: se a coleta se
+      // perder, ela volta para o padrão da conta — e é esse o caminho que não
+      // aparece em `falta` nenhum.
+      endereco_coleta: "Av. Santos Dumont, 3131, Aldeota",
+      endereco_entrega: "RUA B, 200, MEIRELES",
+      responsavel_coleta: "Dona Lucia",
+      responsavel_entrega: "João",
+      observacao: "frágil, ligar ao chegar",
+      descricao: "caixa com 2 garrafas",
+    },
+  };
+
+  it("⭐ mandando só o endereço novo, todo o resto continua no pedido", async () => {
+    bancoComConta({ emMontagem: COM_TUDO });
+    const r = (await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua Dragão do Mar, 50, Praia de Iracema" } as never,
+      ctx(),
+    )) as { payload?: Record<string, string>; falta?: string[]; pronto_para_cotar?: boolean };
+
+    expect(r.payload?.endereco_entrega).toBe("Rua Dragão do Mar, 50, Praia de Iracema");
+    expect(r.payload?.responsavel_entrega).toBe("João");
+    expect(r.payload?.endereco_coleta).toBe("Av. Santos Dumont, 3131, Aldeota");
+    expect(r.payload?.responsavel_coleta).toBe("Dona Lucia");
+    // Os dois que a perda deixava SILENCIOSA: não estão em OBRIGATORIOS, então
+    // `falta` nunca os citaria e o modelo não teria como saber que sumiram.
+    expect(r.payload?.observacao).toBe("frágil, ligar ao chegar");
+    expect(r.payload?.descricao).toBe("caixa com 2 garrafas");
+    expect(r.falta).toEqual([]);
+    expect(r.pronto_para_cotar).toBe(true);
+  });
+
+  it("⭐ o que vai para o BANCO é o pedido inteiro, não só o campo corrigido", async () => {
+    // A resposta ao modelo e o UPDATE saem do mesmo objeto, mas é o UPDATE que
+    // o próximo turno vai ler: ele é a afirmação que importa.
+    bancoComConta({ emMontagem: COM_TUDO });
+    await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua Dragão do Mar, 50, Praia de Iracema" } as never,
+      ctx(),
+    );
+    const regravada = consultas.find((c) => c.texto.includes("set payload ="));
+    expect(regravada, "nenhum UPDATE de payload foi emitido").toBeTruthy();
+    const gravado = JSON.parse(String(regravada!.valores[0])) as Record<string, string>;
+    expect(gravado.observacao).toBe("frágil, ligar ao chegar");
+    expect(gravado.responsavel_entrega).toBe("João");
+    expect(gravado.endereco_coleta).toBe("Av. Santos Dumont, 3131, Aldeota");
+    expect(gravado.endereco_entrega).toBe("Rua Dragão do Mar, 50, Praia de Iracema");
+  });
+
+  it("o veículo continua fixo em código, e a mescla não o traz do payload", async () => {
+    // O payload gravado TEM `veiculo`; se a mescla varresse as chaves dele, o
+    // campo voltaria como se o cliente o tivesse escolhido (SPEC-04 §5.1).
+    bancoComConta({ emMontagem: { ...COM_TUDO, payload: { ...COM_TUDO.payload, veiculo: "C" } } });
+    const r = (await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua Dragão do Mar, 50, Praia de Iracema" } as never,
+      ctx(),
+    )) as { payload?: Record<string, string>; veiculo?: string };
+    expect(r.payload?.veiculo).toBe("M");
+    expect(r.veiculo).toBe("M");
+  });
+});
+
 describe("rascunhar (SPEC-04 §5.1)", () => {
   it("⭐ T-43: o que falta volta como lista, e não como erro", async () => {
     bancoComConta();

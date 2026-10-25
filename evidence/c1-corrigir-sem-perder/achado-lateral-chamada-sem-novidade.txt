@@ -1,0 +1,9 @@
+ANTES : {"state":"COTADO","revision":0,"tem_cotacao":true,"payload_hash":"15285f17d68513a58684b8ec01890da4b53a3b36b216efeb6a38057169649781"}
+
+rascunhar({}) -> falta: []  cotacao_derrubada: true
+DEPOIS: {"state":"RASCUNHO","revision":2,"tem_cotacao":false,"payload_hash":"15285f17d68513a58684b8ec01890da4b53a3b36b216efeb6a38057169649781"}
+
+=== VEREDITO ===
+payload mudou?    NÃO — nada mudou
+cotação sobreviveu? NÃO — derrubada sem motivo
+estado: COTADO -> RASCUNHO

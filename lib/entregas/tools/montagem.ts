@@ -24,6 +24,81 @@ export interface PedidoDoCliente {
   readonly descricao?: string;
 }
 
+function vazio(valor: unknown): boolean {
+  return typeof valor !== "string" || valor.trim() === "";
+}
+
+/**
+ * Os campos do pedido que são do CLIENTE — os que `mesclarPedido` carrega de
+ * uma chamada para a outra.
+ *
+ * `veiculo` fica DE FORA de propósito: ele é fixo em código (SPEC-04 §5.1) e
+ * não é campo de tool. Uma mescla genérica, varrendo as chaves do payload
+ * gravado, o traria de volta como se o cliente o tivesse escolhido.
+ */
+const CAMPOS_DO_CLIENTE = [
+  "endereco_entrega",
+  "responsavel_entrega",
+  "endereco_coleta",
+  "responsavel_coleta",
+  "observacao",
+  "descricao",
+] as const satisfies readonly (keyof PedidoDoCliente)[];
+
+/**
+ * Cerca de compilação: campo novo em `PedidoDoCliente` que não entre na lista
+ * acima quebra o `typecheck` aqui, em vez de ser perdido em silêncio na
+ * primeira correção do cliente — que é exatamente o defeito que a mescla
+ * conserta.
+ */
+type CampoForaDaMescla = Exclude<keyof PedidoDoCliente, (typeof CAMPOS_DO_CLIENTE)[number]>;
+const _TODO_CAMPO_ESTA_NA_MESCLA: CampoForaDaMescla extends never ? true : never = true;
+void _TODO_CAMPO_ESTA_NA_MESCLA;
+
+/**
+ * O que o cliente já tinha dito, com o que ele acabou de dizer por cima.
+ *
+ * ─── Por que isto existe (medido, não suposto) ──────────────────────────────
+ *
+ * `rascunhar` monta o payload a partir da ENTRADA e o regrava inteiro. A
+ * descrição da tool pede ao modelo que reenvie tudo a cada chamada — e o
+ * modelo não faz isso. Medido em 25/10/2026 nas 24 chamadas REAIS registradas
+ * em `api_audit_log` (4 conversas de WhatsApp): ele manda **só o campo que
+ * acabou de aprender**, uma de cada vez — `{"responsavel_entrega":"aline"}`,
+ * sozinho. Cada chamada dessas apagava o que a anterior havia gravado.
+ *
+ * Os quatro campos obrigatórios se recuperavam por acidente, porque `falta`
+ * reclamava até o modelo reenviar tudo. `observacao`, `descricao` e todo campo
+ * que o padrão da conta completa **não aparecem em `falta`**: a perda deles era
+ * silenciosa. Medido na ponta — um "frágil, ligar ao chegar" sumia, e um
+ * endereço de coleta próprio voltava para o `retirada_padrao` da conta sem que
+ * nada na resposta dissesse ao modelo que havia mudado.
+ *
+ * Isto é a Regra Zero do prompt (SPEC-01 §5) aplicada ao servidor: o rascunho
+ * mora no banco justamente porque estado em conversa é estado que o modelo
+ * inventa. Exigir que ele reenvie tudo devolvia a ele a guarda do estado.
+ *
+ * ─── Em branco é "não disse agora", nunca "apague" ──────────────────────────
+ *
+ * Nas 24 chamadas medidas, NENHUMA trouxe campo vazio: o modelo manda o que
+ * aprendeu. Então tratar branco como apagamento não serviria a nenhum caminho
+ * real, e abriria um em que um modelo desleixado destrói dado que o cliente
+ * ditou. Para trocar um campo, manda-se o valor novo.
+ */
+export function mesclarPedido(
+  gravado: Readonly<Record<string, unknown>> | null | undefined,
+  dito: PedidoDoCliente,
+): PedidoDoCliente {
+  const pedido: Record<string, string> = {};
+  for (const campo of CAMPOS_DO_CLIENTE) {
+    const novo = dito[campo];
+    const velho = gravado?.[campo];
+    if (!vazio(novo)) pedido[campo] = novo as string;
+    else if (!vazio(velho)) pedido[campo] = velho as string;
+  }
+  return pedido;
+}
+
 /** Os campos que a agente precisa ter para cotar. */
 export const OBRIGATORIOS = [
   "endereco_coleta",
@@ -38,10 +113,6 @@ export interface Montagem {
   readonly payload: PayloadDeEntrega;
   /** Vazio quer dizer pronto para cotar. */
   readonly faltando: readonly CampoObrigatorio[];
-}
-
-function vazio(valor: unknown): boolean {
-  return typeof valor !== "string" || valor.trim() === "";
 }
 
 /**

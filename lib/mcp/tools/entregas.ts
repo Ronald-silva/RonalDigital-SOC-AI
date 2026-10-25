@@ -50,6 +50,7 @@ import {
 import {
   VEICULO_DO_PILOTO,
   enderecoParaApi,
+  mesclarPedido,
   montar,
   type PedidoDoCliente,
 } from "@/lib/entregas/tools/montagem";
@@ -180,8 +181,9 @@ export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
     "Monta ou atualiza o pedido de entrega desta conversa com o que o cliente já disse. CHAME " +
     "LOGO na primeira mensagem em que ele pedir uma entrega, mesmo que não tenha dito nenhum " +
     "endereço — todos os campos são opcionais. A resposta traz `falta`, e aí você faz UMA " +
-    "pergunta fechada sobre o primeiro item. Chame de novo a cada resposta dele, acrescentando o " +
-    "que ele disse. Não invente endereço, responsável nem veículo — o veículo é sempre moto. " +
+    "pergunta fechada sobre o primeiro item. Chame de novo a cada resposta dele mandando SÓ o que " +
+    "ele acabou de dizer: o que você NÃO mandar fica como está, e para trocar um campo basta " +
+    "mandar o valor novo. Não invente endereço, responsável nem veículo — o veículo é sempre moto. " +
     "Com `pronto_para_cotar: true`, chame `crm_entregas_cotar`.",
   inputSchema: rascunharShape,
   category: "write",
@@ -212,13 +214,20 @@ export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
     }
 
     const nome = await nomeDoContato(db, ctx.organizationId, contactId);
-    const { payload, faltando } = montar(input as PedidoDoCliente, limites, nome);
-    const canonico = canonicalizarPayload(payload);
-    const hash = payloadHash(payload);
 
     const emMontagem = await comModulo("entregas_rascunhar_falhou", () =>
       solicitacaoEmMontagem(db, ctx.organizationId, conversationId),
     );
+
+    // ⚠️ O PEDIDO É O QUE JÁ ESTÁ GRAVADO, com o que o cliente acabou de dizer
+    // por cima — e esta linha é a correção de um defeito medido (ver
+    // `mesclarPedido`). Montar a partir da ENTRADA sozinha apagava todo campo
+    // que a chamada não repetisse, e as 24 chamadas reais registradas mostram
+    // que o modelo manda só o campo que acabou de aprender.
+    const pedido = mesclarPedido(emMontagem?.payload, input as PedidoDoCliente);
+    const { payload, faltando } = montar(pedido, limites, nome);
+    const canonico = canonicalizarPayload(payload);
+    const hash = payloadHash(payload);
 
     // Já havia um em montagem: o cliente corrigiu algo. Regravar derruba a
     // cotação e o token de confirmação (SPEC-02 §3) — um SIM antigo não vale

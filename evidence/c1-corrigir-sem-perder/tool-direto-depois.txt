@@ -1,0 +1,21 @@
+=== A: o pedido COMPLETO, como o cliente o ditou ===
+
+### TURNO 1 — coleta própria, entrega, responsáveis, e 'frágil, ligar ao chegar'
+entrada: {"endereco_coleta":"Av. Santos Dumont, 3131, Aldeota","endereco_entrega":"Av. Beira Mar, 1000, Meireles","responsavel_coleta":"Dona Lucia","responsavel_entrega":"Maria","observacao":"frágil, ligar ao chegar","descricao":"caixa com 2 garrafas"}
+payload gravado: {"descricao":"caixa com 2 garrafas","endereco_coleta":"Av. Santos Dumont, 3131, Aldeota","endereco_entrega":"Av. Beira Mar, 1000, Meireles","observacao":"frágil, ligar ao chegar","responsavel_coleta":"Dona Lucia","responsavel_entrega":"Maria","veiculo":"M"}
+falta: []   pronto_para_cotar: true
+
+=== B: ele muda de ideia SÓ no endereço de entrega ===
+
+### TURNO 2 — 'não, é na Rua Dragao do Mar, 50, Praia de Iracema'
+entrada: {"endereco_entrega":"Rua Dragao do Mar, 50, Praia de Iracema"}
+payload gravado: {"descricao":"caixa com 2 garrafas","endereco_coleta":"Av. Santos Dumont, 3131, Aldeota","endereco_entrega":"Rua Dragao do Mar, 50, Praia de Iracema","observacao":"frágil, ligar ao chegar","responsavel_coleta":"Dona Lucia","responsavel_entrega":"Maria","veiculo":"M"}
+falta: []   pronto_para_cotar: true
+
+=== VEREDITO ===
+endereco_coleta: intacto -> "Av. Santos Dumont, 3131, Aldeota"
+responsavel_coleta: intacto -> "Dona Lucia"
+responsavel_entrega: intacto -> "Maria"
+observacao: intacto -> "frágil, ligar ao chegar"
+descricao: intacto -> "caixa com 2 garrafas"
+pronto_para_cotar: true

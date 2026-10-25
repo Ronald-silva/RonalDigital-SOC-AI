@@ -414,12 +414,48 @@ na ordem. Falta medir o que a agente faz quando:
 
 | Situação | Hoje |
 | --- | --- |
-| cliente muda de ideia no meio ("não, é na Beira Mar") | não medido |
+| cliente muda de ideia no meio ("não, é na Beira Mar") | ✅ **medido 25/10 — NÃO funcionava, e foi consertado na causa.** Ver abaixo; prova em `evidence/c1-corrigir-sem-perder/`. **Falta a prova pela tela** |
 | manda áudio em vez de texto | não medido |
-| dá endereço errado e corrige depois | não medido |
+| dá endereço errado e corrige depois | não medido — mas é o **mesmo mecanismo** da primeira linha, e o conserto dela deve cobri-lo. *Deve* não é *medido*: continua aberta |
 | abandona na metade e volta duas horas depois | não medido |
 | pede duas entregas na mesma mensagem | não medido |
 | responde "sim" a uma confirmação antiga | **coberto** — a confirmação é amarrada ao resumo exato (invariante I-1) |
+
+### C1 · situação 1 — o que ela achou (25/10)
+
+**O defeito era maior do que a linha da tabela supunha.** Não era a conversa
+ficar confusa: era o pedido **perder dado**, e quatro campos perdiam em silêncio.
+
+`rascunhar` montava o payload a partir da ENTRADA e o regravava inteiro,
+confiando numa frase da própria descrição para o modelo reenviar tudo a cada
+chamada. **As 24 chamadas reais registradas em `api_audit_log`** (4 conversas de
+WhatsApp) mostram que ele manda **só o campo que acabou de aprender** — então
+cada chamada apagava a anterior.
+
+O módulo funcionava **por acidente**: `falta` reclamava até o modelo reenviar
+tudo. O acidente cobria só os quatro campos obrigatórios. `observacao`,
+`descricao` e todo campo que o padrão da conta completa não entram em `falta` —
+e o `endereco_coleta` não ficava vazio, ele **voltava para o `retirada_padrao`
+da conta**, com `falta: []` e `pronto_para_cotar: true`. O motoboy iria ao
+endereço errado e nenhuma tela diria que o cliente pediu outro.
+
+Consertado em `mesclarPedido` (`lib/entregas/tools/montagem.ts`): o pedido é o
+que já está gravado com o que o cliente acabou de dizer por cima. Com isso o
+reenvio deixou de ser necessário — o pedido fica inteiro na chamada em que o
+cliente termina de falar, uma ida e volta a menos.
+
+**⭐ A lição que sobrevive, e é a terceira vez que esta branch a paga:
+instrução na descrição da tool não é contrato.** O vazamento de preço (23/10) e
+a promessa de aviso (25/10) foram *a ferramenta vencendo o prompt*. Este é o
+espelho: **o servidor dependendo de o modelo obedecer**. Quando o certo depende
+de o modelo lembrar de reenviar, ele não reenvia. Antes de confiar numa frase de
+descrição, meça o que o modelo manda — está tudo em `api_audit_log`:
+
+```bash
+psql "$SUPABASE_DB_URL" -At -c "select to_char(created_at,'DD/MM HH24:MI'),
+  (metadata->'args')::text from api_audit_log where action='mcp.tool_called'
+  and metadata->>'tool_name'='crm_entregas_rascunhar' order by created_at;"
+```
 
 **Como trabalhar isto:** uma situação por sessão, e **medir antes de consertar**.
 Algumas podem já estar certas; declarar defeito sem medir é o erro mais caro
@@ -427,6 +463,29 @@ desta branch.
 
 **Pronto quando:** cada linha da tabela tem um caso de teste e um veredito
 escrito — "funciona", ou "não funciona e foi consertado assim".
+
+---
+
+### C1-b · `rascunhar` sem novidade derruba a cotação (achado lateral, aberto)
+
+**Medido em 25/10, não consertado de propósito.** Depois da mescla, uma chamada
+que não traz campo novo produz o MESMO payload — e o handler chama
+`regravarPayload` de todo jeito, que limpa a cotação e o token e volta o estado
+a `RASCUNHO`. Medido sobre um pedido `COTADO`: `payload_hash` idêntico, cotação
+derrubada. Saída em
+`evidence/c1-corrigir-sem-perder/achado-lateral-chamada-sem-novidade.txt`.
+
+O modelo chama `rascunhar({})` de verdade (4 das 24 chamadas registradas), mas
+sempre no **início** da conversa, quando ainda não há cotação — então o caminho
+não foi observado na ponta.
+
+**Por que ficou aberto:** a guarda óbvia (não regravar quando o hash não muda)
+mexe no ponto que derruba o token de confirmação, e esse token é o invariante
+**I-1** — um SIM antigo não vale para um pedido que mudou. Afrouxá-lo por engano
+custa mais que a cotação desperdiçada. Pede medição e sabotagem próprias.
+
+**Não é regressão da mescla:** antes dela, `rascunhar({})` sobre um `COTADO`
+apagava o payload inteiro.
 
 ---
 
@@ -482,7 +541,7 @@ A1  🔒 travada — virou pergunta à Unionsystem, junto com a D1
 A2  ✅ feita em 24/10
 B1  ✅ feita em 24/10 — a tela da Central, a ficha ordenada e a volta do código
 B2  ✅ feita em 25/10 — e ela achou um defeito que nenhum teste tinha
-C1  ⭐ a próxima; a mais longa — uma situação por sessão
+C1  ⏳ em curso — 1 de 5 situações medida e consertada (25/10); a mais longa
 D1     quando o Sr. Raimundo responder
 E1     sessão própria, quando houver folga
 ```
@@ -508,6 +567,7 @@ tabela, então não marque o que não foi provado pela tela.**
 | A2 falso opt-out | ✅ feita | 24/10 | `69b06e993` + `c647383eb`; tela em `evidence/a2-motivo-de-parada/`. **Falta** o turno real ponta a ponta — o README diz o que a prova não cobre |
 | B1 ficha da Central | ✅ feita | 24/10 | tela `/app/entregas`, rotas `GET/POST /api/v1/entregas/pedidos`, [ADR-0008](../../adr/0008-a-central-tem-tela-e-o-codigo-volta-por-ela.md); prova de tela com o `SOC-0002` REAL em `evidence/b1-ficha-da-central/` (20 medições). **O que NÃO cobre:** o `#codigo` por mensagem da SPEC-05 §4 segue sem código, `#descartar` também, e a prova não é em banco fresco — essa é a spec de e2e, na PARTE_5 do CI |
 | B2 consulta de andamento | ✅ feita | 25/10 | prova em par com WhatsApp real e o código REAL `1253243` em `evidence/b2-andamento-da-entrega/` (6 turnos de cliente). O par fechou; a 4ª pergunta achou um defeito e ele foi consertado na causa (`lib/entregas/tools/situacao-sem-codigo.ts`), com o conserto provado pela tela. **O que NÃO cobre:** `solicitar` segue sem rodar (D1), um só modelo, e 8 dos 10 estados sem código só por unitário |
-| C1 caminhos da conversa | ⭐ a próxima | — | — |
+| C1 caminhos da conversa | ⏳ 1 de 5 | 25/10 | **situação 1 ("muda de ideia no meio")**: medida, defeito real, consertado na causa em `mesclarPedido` — o pedido perdia 5 de 6 campos a cada correção, 4 em silêncio. Medição nos dois lados (ferramenta + as 24 chamadas reais do modelo) em `evidence/c1-corrigir-sem-perder/`. **O que NÃO cobre:** a prova pela tela (mensagem de cliente sai do telefone do dono), e as outras 4 situações seguem abertas |
+| C1-b `rascunhar` sem novidade derruba a cotação | ⬜ aberta | 25/10 | achado lateral da C1, **medido e não consertado de propósito** — a guarda mexe no token de confirmação (I-1) e pede medição própria. Saída em `evidence/c1-corrigir-sem-perder/achado-lateral-chamada-sem-novidade.txt` |
 | D1 preço e criação em produção | 🔒 travada | — | aguarda Sr. Raimundo |
 | E1 aproximar do upstream | ⬜ aberta | — | — |

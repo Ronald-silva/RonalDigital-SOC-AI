@@ -1,0 +1,20 @@
+
+00:04:00  entrada: {}
+          payload: {"descricao":"","endereco_coleta":"","endereco_entrega":"","observacao":"","responsavel_coleta":"Ronald","responsavel_entrega":"","veiculo":"M"}
+          falta: ["endereco_coleta","endereco_entrega","responsavel_entrega"]  pronto_para_cotar: false
+
+00:04:50  entrada: {"endereco_coleta":"Rua Equador, 67, Montese"}
+          payload: {"descricao":"","endereco_coleta":"Rua Equador, 67, Montese","endereco_entrega":"","observacao":"","responsavel_coleta":"Ronald","responsavel_entrega":"","veiculo":"M"}
+          falta: ["endereco_entrega","responsavel_entrega"]  pronto_para_cotar: false
+
+00:06:12  entrada: {"endereco_entrega":"Rua Cuiabá, 980, Henrique Jorge"}
+          payload: {"descricao":"","endereco_coleta":"Rua Equador, 67, Montese","endereco_entrega":"Rua Cuiabá, 980, Henrique Jorge","observacao":"","responsavel_coleta":"Ronald","responsavel_entrega":"","veiculo":"M"}
+          falta: ["responsavel_entrega"]  pronto_para_cotar: false
+
+00:06:43  entrada: {"responsavel_entrega":"aline"}
+          payload: {"descricao":"","endereco_coleta":"Rua Equador, 67, Montese","endereco_entrega":"Rua Cuiabá, 980, Henrique Jorge","observacao":"","responsavel_coleta":"Ronald","responsavel_entrega":"aline","veiculo":"M"}
+          falta: []  pronto_para_cotar: true
+
+=== VEREDITO depois da QUARTA chamada (sem o reenvio de 00:06:45) ===
+pronto_para_cotar: true
+falta: []

@@ -11,6 +11,7 @@ import {
   OBRIGATORIOS,
   enderecoParaApi,
   enderecoServeParaCotar,
+  mesclarPedido,
   montar,
 } from "./montagem";
 
@@ -141,5 +142,62 @@ describe("endereço no formato da API (referência §3)", () => {
     expect(enderecoParaApi("Rua X, 10, Centro, Maracanaú, Ceará")).toBe(
       "RUA X,10,CENTRO,MARACANAU,CEARA",
     );
+  });
+});
+
+describe("⭐ o que o cliente já disse não se perde quando ele corrige um campo", () => {
+  // Medido em 25/10/2026, no registro de 24 chamadas REAIS de `rascunhar`
+  // (`api_audit_log`, 4 conversas de WhatsApp): o modelo manda **só o campo que
+  // acabou de aprender** — `{"responsavel_entrega":"aline"}`, sozinho. Com o
+  // payload regravado inteiro a partir da entrada, cada chamada dessas apagava
+  // o que a anterior havia gravado.
+  const GRAVADO = {
+    endereco_coleta: "Av. Santos Dumont, 3131, Aldeota",
+    endereco_entrega: "Av. Beira Mar, 1000, Meireles",
+    responsavel_coleta: "Dona Lucia",
+    responsavel_entrega: "Maria",
+    observacao: "frágil, ligar ao chegar",
+    descricao: "caixa com 2 garrafas",
+  };
+
+  it("⭐ campo que a chamada não trouxe fica como estava", () => {
+    const pedido = mesclarPedido(GRAVADO, {
+      endereco_entrega: "Rua Dragão do Mar, 50, Praia de Iracema",
+    });
+    expect(pedido.endereco_entrega).toBe("Rua Dragão do Mar, 50, Praia de Iracema");
+    expect(pedido.responsavel_entrega).toBe("Maria");
+    expect(pedido.endereco_coleta).toBe("Av. Santos Dumont, 3131, Aldeota");
+    expect(pedido.responsavel_coleta).toBe("Dona Lucia");
+    // Estes dois são os GRAVES: não estão em OBRIGATORIOS, então a perda deles
+    // nunca apareceria em `falta` — o modelo não teria como saber.
+    expect(pedido.observacao).toBe("frágil, ligar ao chegar");
+    expect(pedido.descricao).toBe("caixa com 2 garrafas");
+  });
+
+  it("o campo que a chamada trouxe vence o que estava gravado", () => {
+    const pedido = mesclarPedido(GRAVADO, { responsavel_entrega: "João" });
+    expect(pedido.responsavel_entrega).toBe("João");
+  });
+
+  it("⭐ campo em branco é 'não disse agora', não 'apague'", () => {
+    // Nas 24 chamadas reais medidas, NENHUMA trouxe campo vazio — o modelo
+    // manda o que aprendeu, nunca um vazio deliberado. Então branco tratado
+    // como apagamento só serviria para um modelo desleixado destruir dado.
+    const pedido = mesclarPedido(GRAVADO, { observacao: "", descricao: "   " });
+    expect(pedido.observacao).toBe("frágil, ligar ao chegar");
+    expect(pedido.descricao).toBe("caixa com 2 garrafas");
+  });
+
+  it("sem nada gravado, a mescla é a própria entrada", () => {
+    expect(mesclarPedido(null, { responsavel_entrega: "Maria" })).toEqual({
+      responsavel_entrega: "Maria",
+    });
+  });
+
+  it("⭐ a mescla cobre TODO campo da entrada da tool — campo novo não escapa", () => {
+    // Uma entrada nova no `rascunharShape` que esta função não copiasse seria
+    // perdida em silêncio a cada correção, e nenhum caso acima pegaria.
+    const tudo = Object.fromEntries(Object.keys(GRAVADO).map((k) => [k, `v-${k}`]));
+    expect(mesclarPedido(tudo, {})).toEqual(tudo);
   });
 });
