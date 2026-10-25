@@ -1,0 +1,52 @@
+### Conversa real de WhatsApp — 25/10/2026, 12:10–12:14 UTC (09:10–09:14 BRT)
+### cliente +5585991993833 -> agente 558591575525, agente 'Jura Express (teste)' v4 (deepseek-v4-pro)
+
+   hora   | direction |                                  body                                   
+----------+-----------+-------------------------------------------------------------------------
+ 12:10:44 | inbound   | Preciso de uma entrega.
+ 12:11:06 | outbound  | Claro! Qual o endereço de retirada?
+ 12:11:15 | inbound   | A coleta é na Rua Equador, 67
+ 12:11:37 | outbound  | Qual o endereço de entrega?
+ 12:12:18 | inbound   | Rua Cuiabá, 980, Henrique Jorge
+ 12:12:39 | outbound  | Quem recebe a entrega na Rua Cuiabá?
+ 12:12:50 | inbound   | Aline
+ 12:13:11 | outbound  | Qual o bairro da coleta na Rua Equador, 67?
+ 12:13:25 | inbound   | montese
+ 12:13:48 | outbound  | Fechado! O pedido é o SOC-0009:                                        +
+          |           |                                                                        +
+          |           | 📍 Coleta: Rua Equador, 67, Montese (Ronald)                           +
+          |           | 📍 Entrega: Rua Cuiabá, 980, Henrique Jorge (Aline)                    +
+          |           | 🛵 Moto                                                                +
+          |           |                                                                        +
+          |           | Confirma? Me manda um SIM 🙂
+ 12:13:59 | inbound   | Na verdade mudei de ideia, a entrega é na Av. Beira Mar, 1000, Meireles
+ 12:14:19 | outbound  | Beleza, ajustei! Pedido SOC-0009 atualizado:                           +
+          |           |                                                                        +
+          |           | 📍 Coleta: Rua Equador, 67, Montese (Ronald)                           +
+          |           | 📍 Entrega: Av. Beira Mar, 1000, Meireles (Aline)                      +
+          |           | 🛵 Moto                                                                +
+          |           |                                                                        +
+          |           | Confirma? Me manda um SIM 🙂
+(12 rows)
+
+
+### As chamadas de ferramenta do mesmo intervalo (api_audit_log)
+
+12:11:03  crm_entregas_rascunhar  {}
+12:11:34  crm_entregas_rascunhar  {"endereco_coleta": "Rua Equador, 67"}
+12:12:35  crm_entregas_rascunhar  {"endereco_entrega": "Rua Cuiabá, 980, Henrique Jorge"}
+12:13:07  crm_entregas_rascunhar  {"responsavel_entrega": "Aline"}
+12:13:40  crm_entregas_rascunhar  {"endereco_coleta": "Rua Equador, 67, Montese"}
+12:13:43  crm_entregas_cotar  {}
+12:13:44  crm_entregas_pedir_confirmacao  {}
+12:14:12  crm_entregas_rascunhar  {"endereco_entrega": "Av. Beira Mar, 1000, Meireles"}
+12:14:14  crm_entregas_cotar  {}
+12:14:16  crm_entregas_pedir_confirmacao  {}
+
+### O pedido no banco depois da mudança de ideia
+
+ seq |         state          | revision |                                                  quote                                                  |                                                                                                         payload                                                                                                         
+-----+------------------------+----------+---------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+   9 | AGUARDANDO_CONFIRMACAO |       11 | {"km": 6.9555730647874, "veiculo": "M", "cotado_em": "2026-10-25T12:14:14.539Z", "valor_centavos": 100} | {"veiculo": "M", "descricao": "", "observacao": "", "endereco_coleta": "Rua Equador, 67, Montese", "endereco_entrega": "Av. Beira Mar, 1000, Meireles", "responsavel_coleta": "Ronald", "responsavel_entrega": "Aline"}
+(1 row)
+

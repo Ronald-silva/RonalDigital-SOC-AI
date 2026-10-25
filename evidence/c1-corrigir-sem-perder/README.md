@@ -161,6 +161,79 @@ assignable to type 'never'`.
 
 ---
 
+## 5a. ⭐ A PROVA PELA TELA — WhatsApp real, 25/10 às 12:10–12:14 UTC
+
+Transcrição completa, com as chamadas de ferramenta do mesmo intervalo, em
+[`tela-conversa-real.txt`](tela-conversa-real.txt). Cliente `+5585991993833`,
+agente `558591575525` (`Jura Express (teste)` v4, `deepseek-v4-pro`), conversa no
+automático, worker reconstruído com a correção.
+
+### O modelo mandou SÓ o delta, seis vezes — e nada se perdeu
+
+```
+12:11:03  rascunhar  {}
+12:11:34  rascunhar  {"endereco_coleta": "Rua Equador, 67"}
+12:12:35  rascunhar  {"endereco_entrega": "Rua Cuiabá, 980, Henrique Jorge"}   ← antes: apagava a coleta
+12:13:07  rascunhar  {"responsavel_entrega": "Aline"}                          ← antes: apagava a entrega
+12:13:40  rascunhar  {"endereco_coleta": "Rua Equador, 67, Montese"}           ← CORREÇÃO de um campo
+12:13:43  cotar      {}
+12:13:44  pedir_confirmacao {}
+12:14:12  rascunhar  {"endereco_entrega": "Av. Beira Mar, 1000, Meireles"}     ← A MUDANÇA DE IDEIA
+12:14:14  cotar      {}
+12:14:16  pedir_confirmacao {}
+```
+
+**Nenhum reenvio em lugar nenhum.** O padrão é idêntico ao de 24/10 (as 24
+chamadas da §3), com uma diferença: ali a 5ª chamada era o reenvio que salvava o
+pedido; aqui a 5ª é uma **correção**, e o pedido já estava inteiro.
+
+E a agente lembrou o que o cliente havia dito, em vez de perguntar de novo:
+*"Quem recebe a entrega na **Rua Cuiabá**?"* e *"Qual o bairro da coleta na
+**Rua Equador, 67**?"*.
+
+### O turno decisivo
+
+```
+12:13:59  cliente: Na verdade mudei de ideia, a entrega é na Av. Beira Mar, 1000, Meireles
+12:14:12  TOOL rascunhar {"endereco_entrega": "Av. Beira Mar, 1000, Meireles"}
+12:14:19  agente:  Beleza, ajustei! Pedido SOC-0009 atualizado:
+                   📍 Coleta: Rua Equador, 67, Montese (Ronald)      ← PRESERVADA
+                   📍 Entrega: Av. Beira Mar, 1000, Meireles (Aline) ← trocada, responsável PRESERVADO
+                   🛵 Moto
+                   Confirma? Me manda um SIM 🙂
+```
+
+Sob o código antigo aquela chamada — um campo só — teria zerado `endereco_coleta`
+e `responsavel_entrega`. O resumo sairia sem eles, e o `pedir_confirmacao`, que
+exige `COTADO` e pedido completo, não teria passado: a agente voltaria a
+perguntar a coleta que o cliente já havia dado duas vezes.
+
+No banco, depois da mudança: `state = AGUARDANDO_CONFIRMACAO`, cotação nova
+(`km: 6.955…`, da API real da Jura, para o endereço novo), payload com os seis
+campos coerentes.
+
+### O par fechou
+
+| | Pela ferramenta (§2) | Pela tela (aqui) |
+| --- | --- | --- |
+| Corrigir um campo preserva o resto | sim | **sim** |
+| O modelo manda só o delta | — (medido em §3) | **sim, 6 de 6 chamadas** |
+| Reenvio necessário | não | **não** |
+| Valor em reais dito ao cliente | nenhum | **nenhum** (ADR-0007 segurou, com a cotação em R$ 1,00 na resposta) |
+
+### O que a prova de tela NÃO cobriu
+
+- **`observacao` e `descricao` não foram exercitados na ponta.** O roteiro real
+  não incluiu "frágil, ligar ao chegar", e eles são justamente os de perda
+  silenciosa. Para eles valem a medição direta da §2 e os unitários — não a tela.
+- **Nenhum "SIM" foi dado.** A conta está em `observacao` e a confirmação levaria
+  a `solicitar`, que segue travado (D1). O `SOC-0009` ficou em
+  `AGUARDANDO_CONFIRMACAO`.
+- **Sem captura de tela do telefone.** A transcrição vem do banco, que é o
+  registro autoritativo das mensagens; a foto da conversa, não.
+
+---
+
 ## 5b. Os gates
 
 | Gate | Resultado |
@@ -227,10 +300,8 @@ COTADO era pior: apagava o payload inteiro. Hoje ele só gasta uma cotação.
 
 ## 6. O que esta prova NÃO cobre
 
-- **A prova pela TELA está pendente** (DoD 12). O par exige o turno real de
-  WhatsApp, e mensagem de cliente sai do telefone do dono — automação não a
-  envia. As duas metades da ferramenta estão medidas; falta a terceira, que é a
-  única que pega prompt que não chama a tool.
+- **A prova pela tela cobriu a mudança de ideia, não os campos silenciosos.**
+  Ver o fim da §5a: `observacao` e `descricao` ficaram fora do roteiro real.
 - **As outras quatro linhas da C1 seguem sem medição:** áudio, endereço errado
   corrigido depois, abandono e volta duas horas depois, e duas entregas na mesma
   mensagem. A linha "endereço errado e corrige depois" usa o **mesmo mecanismo**
