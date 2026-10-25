@@ -111,6 +111,16 @@ ela desenha a conversa, e o contrato da tool serve a ela.
 faltando não é erro: é a lista que a agente usa para fazer **uma** pergunta
 fechada (M4).
 
+**Chamada que não traz novidade não regrava nada.** Com o `payload_hash` igual
+ao gravado, `rascunhar` retorna `nada_mudou: true` sem tocar no banco — não
+derruba a cotação, não limpa o token e não reverte o estado. Sem essa guarda,
+uma chamada sem novidade custava uma cotação perdida, uma chamada a mais à
+transportadora e o mesmo resumo enviado duas vezes ao cliente.
+
+I-1 não é afrouxado: as cinco condições comparam o hash GRAVADO com o
+RECALCULADO, e payload idêntico quer dizer que o resumo que o cliente leu
+continua descrevendo este pedido — que é o que a condição 3 exige.
+
 Cria ou atualiza o rascunho da conversa. Uma em montagem por vez — o índice
 parcial do banco recusa a segunda (SPEC-02). Rascunhar sobre um `COTADO` derruba
 a cotação e volta a `RASCUNHO` (SPEC-02 §3).
@@ -156,6 +166,13 @@ endereço aqui permitiria cotar um e criar outro.
 recusa, com motivo.
 
 - Endereços incompletos → recusa antes de chamar a API.
+- **Janela de confirmação ABERTA → recusa `resumo_ja_enviado`, sem chamar a
+  API.** Enquanto o cliente não responde, a cotação fica CONGELADA: o resumo que
+  ele leu afirma um valor, e é esse que o SIM autoriza. Recotar por baixo dele
+  trocaria a cotação sem o cliente saber, e I-1 (condição 4) passaria a recusar
+  com `resumo_nao_saiu` — que manda "envie o resumo antes" — enquanto
+  `pedir_confirmacao` responde "não reenvie, espere o cliente". Dois conselhos
+  opostos, que é um laço. Vencida a janela, volta a ser cotável.
 - `km = 0` → **endereço não localizado** (SPEC-03 §7), M4 pedindo o endereço de
   novo, nunca um preço.
 - Falha da API → M12 + handoff `cotacao_indisponivel`.
@@ -166,7 +183,31 @@ recusa, com motivo.
 
 **Entrada: nenhuma.** Monta o resumo M1 a partir do que está gravado.
 
-Exige `COTADO`, cotação válida e dentro do teto. Grava `confirm_requested_at` e
+Exige `COTADO`, cotação válida e dentro do teto.
+
+#### ⭐ E `AGUARDANDO_CONFIRMACAO` tem caminho próprio
+
+⚠️ **Até 25/10/2026 não tinha, e isso era uma armadilha com laço medido.** A
+guarda era `if (state !== "COTADO") → "o pedido ainda não foi cotado"`. Num
+pedido em `AGUARDANDO_CONFIRMACAO` essa frase é **falsa** — a cotação está lá —
+e ela manda o modelo ao `cotar`, que só transiciona a partir de `RASCUNHO`.
+Laço fechado, e cada volta queima uma chamada REAL à transportadora.
+
+**Observado duas vezes em conversas reais** (`api_audit_log`, 23/10
+22:10:24–22:10:30 e 22:30:53–22:31:00). As duas saídas foram o modelo chamar
+`rascunhar`, cuja reversão de estado era a única porta — aberta por acaso, não
+por desenho.
+
+Hoje:
+
+| Estado | Resposta |
+| --- | --- |
+| `RASCUNHO` | `sem_cotacao` — ali a frase é verdadeira |
+| `COTADO` | abre a janela (o caminho normal) |
+| `AGUARDANDO_CONFIRMACAO`, janela **aberta** | `resumo_ja_enviado`: espere a resposta e chame `confirmar`. Sem transição, sem chamada à API — reabrir reiniciaria os 10 minutos de I-1 sobre algo que o cliente já leu |
+| `AGUARDANDO_CONFIRMACAO`, janela **vencida** | volta a `COTADO` e reabre — a transição que a SPEC-02 §3 já previa |
+
+Medição, controle e sabotagem em `evidence/c1b-aguardando-confirmacao/`. Grava `confirm_requested_at` e
 `confirm_expires_at` (10 min) e o `payload_hash` do momento.
 
 **Saída:** o texto do resumo, com código do pedido e valor — os dois campos que

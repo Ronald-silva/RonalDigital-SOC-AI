@@ -1,0 +1,50 @@
+
+1. rascunhar (pedido completo)
+  -> ok (pedido, ref_code, veiculo, payload, falta)
+  estado: {"seq":15,"state":"RASCUNHO","revision":0,"tem_cotacao":false,"tem_token":false}
+
+2. cotar
+  -> ok (pedido, valor_divulgavel_ao_cliente, km, cotado_em, acima_do_teto)
+  estado: {"seq":15,"state":"COTADO","revision":1,"tem_cotacao":true,"tem_token":false}
+
+3. pedir_confirmacao  (vai a AGUARDANDO_CONFIRMACAO)
+  -> ok (pedido, ref_code, valor_divulgavel_ao_cliente, km, cotado_em)
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+
+===== agora o pedido está em AGUARDANDO_CONFIRMACAO =====
+O cliente não respondeu. O modelo tenta reemitir o resumo:
+
+4. pedir_confirmacao DE NOVO
+  -> RECUSOU motivo=resumo_ja_enviado — "o resumo deste pedido JÁ foi enviado e a janela de confirmação está aberta. NÃO reenvie o resumo e NÃO peça o valor de novo: espere a resposta do cliente e chame `crm_entregas_confirmar` com a mensagem dele exatamente como ele escreveu."
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+5. cotar (o que a recusa do passo 4 mandou fazer)
+  -> RECUSOU motivo=resumo_ja_enviado — "o resumo deste pedido já foi enviado com um valor, e ele vale até o cliente responder. NÃO cote de novo: espere a resposta dele e chame `crm_entregas_confirmar` com a mensagem exatamente como ele escreveu."
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+6. pedir_confirmacao outra vez
+  -> RECUSOU motivo=resumo_ja_enviado — "o resumo deste pedido JÁ foi enviado e a janela de confirmação está aberta. NÃO reenvie o resumo e NÃO peça o valor de novo: espere a resposta do cliente e chame `crm_entregas_confirmar` com a mensagem dele exatamente como ele escreveu."
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+7. cotar
+  -> RECUSOU motivo=resumo_ja_enviado — "o resumo deste pedido já foi enviado com um valor, e ele vale até o cliente responder. NÃO cote de novo: espere a resposta dele e chame `crm_entregas_confirmar` com a mensagem exatamente como ele escreveu."
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+8. pedir_confirmacao
+  -> RECUSOU motivo=resumo_ja_enviado — "o resumo deste pedido JÁ foi enviado e a janela de confirmação está aberta. NÃO reenvie o resumo e NÃO peça o valor de novo: espere a resposta do cliente e chame `crm_entregas_confirmar` com a mensagem dele exatamente como ele escreveu."
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+===== e a saída que existe hoje =====
+
+9. rascunhar({}) — a reversão que a C1-b queria tirar
+  -> ok (pedido, ref_code, veiculo, payload, falta)
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+10. cotar
+  -> RECUSOU motivo=resumo_ja_enviado — "o resumo deste pedido já foi enviado com um valor, e ele vale até o cliente responder. NÃO cote de novo: espere a resposta dele e chame `crm_entregas_confirmar` com a mensagem exatamente como ele escreveu."
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+11. pedir_confirmacao
+  -> RECUSOU motivo=resumo_ja_enviado — "o resumo deste pedido JÁ foi enviado e a janela de confirmação está aberta. NÃO reenvie o resumo e NÃO peça o valor de novo: espere a resposta do cliente e chame `crm_entregas_confirmar` com a mensagem dele exatamente como ele escreveu."
+  estado: {"seq":15,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}

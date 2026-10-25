@@ -33,6 +33,7 @@ vi.mock("@/lib/entregas/gateway/transporte", () => ({
   TIMEOUT_MS: 15000,
 }));
 
+import { payloadHash } from "@/lib/entregas/estados";
 import { TOOLS_ENTREGAS } from "./catalogo/entregas";
 import { crmEntregasConsultar, crmEntregasCotar, crmEntregasRascunhar } from "./entregas";
 import type { McpContext } from "../types";
@@ -330,6 +331,152 @@ describe("⭐ a correção de um campo não apaga o resto (medido em 25/10/2026)
     )) as { payload?: Record<string, string>; veiculo?: string };
     expect(r.payload?.veiculo).toBe("M");
     expect(r.veiculo).toBe("M");
+  });
+});
+
+describe("⭐ cotar não mexe na cotação com a janela de confirmação ABERTA", () => {
+  // O resumo que o cliente leu afirma um valor. Recotar por baixo dele troca a
+  // cotação que o SIM vai autorizar — e I-1 (condição 4) passa a recusar com
+  // `resumo_nao_saiu`, que manda "envie o resumo antes", enquanto
+  // `pedir_confirmacao` responde "não reenvie, espere o cliente". Dois
+  // conselhos opostos: o laço de 23/10 com outra roupa.
+  //
+  // Enquanto a janela está aberta o pedido NÃO pode mudar (toda correção passa
+  // por `rascunhar`, que derruba cotação e token e volta o estado). Então a
+  // cotação fica congelada junto com ele.
+  const ABERTA = () => new Date(Date.now() + 5 * 60_000).toISOString();
+
+  it("⭐ recusa, manda esperar o cliente, e NÃO chama a transportadora", async () => {
+    bancoComConta({
+      emMontagem: {
+        ...EM_MONTAGEM,
+        state: "AGUARDANDO_CONFIRMACAO",
+        confirm_expires_at: ABERTA(),
+        quote: { valor_centavos: 1250, km: 2.1, cotado_em: "2026-10-25T12:00:00Z" },
+      },
+    });
+
+    const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.permitido).toBe(false);
+    expect(r.motivo).toBe("resumo_ja_enviado");
+    expect(String(r.mensagem)).toMatch(/confirmar/);
+    expect(chamarFake, "nenhuma chamada à transportadora").not.toHaveBeenCalled();
+    expect(consultas.filter((c) => c.texto.includes("set quote ="))).toHaveLength(0);
+  });
+
+  it("janela VENCIDA volta a ser cotável — vencido não prende", async () => {
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: JSON.stringify({ dados: { km: 2.1, valores: [{ veiculo: "M", valor: "12,50" }] } }),
+      httpStatus: 200,
+    });
+    bancoComConta({
+      emMontagem: {
+        ...EM_MONTAGEM,
+        state: "AGUARDANDO_CONFIRMACAO",
+        confirm_expires_at: new Date(Date.now() - 60_000).toISOString(),
+        quote: { valor_centavos: 1250 },
+      },
+    });
+
+    const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
+    expect(r.motivo).not.toBe("resumo_ja_enviado");
+  });
+
+  it("COTADO segue recotável — recotar ali é legítimo", async () => {
+    chamarFake.mockResolvedValue({
+      desfecho: "ok",
+      corpo: JSON.stringify({ dados: { km: 2.1, valores: [{ veiculo: "M", valor: "12,50" }] } }),
+      httpStatus: 200,
+    });
+    bancoComConta({ emMontagem: { ...EM_MONTAGEM, state: "COTADO", quote: { valor_centavos: 1250 } } });
+
+    const r = (await crmEntregasCotar.handler({} as never, ctx())) as Record<string, unknown>;
+    expect(r.motivo).not.toBe("resumo_ja_enviado");
+  });
+});
+
+describe("⭐ C1-b: chamada sem novidade não derruba a cotação", () => {
+  // Medido em 25/10/2026: `rascunhar({})` sobre um pedido COTADO regravava o
+  // payload IDÊNTICO (mesmo `payload_hash`), e o UPDATE limpa `quote` e o token
+  // e volta o estado. Uma cotação perdida, uma chamada à transportadora a mais,
+  // e um resumo repetido ao cliente — tudo sem nada ter mudado.
+  //
+  // ⚠️ Esta guarda só é segura depois que AGUARDANDO_CONFIRMACAO deixou de ser
+  // armadilha: até então, a reversão era a ÚNICA saída do laço de 23/10, e
+  // tirá-la o teria tornado permanente. A ordem importava.
+  // O hash tem de ser o REAL do payload que `montar` produz a partir do que
+  // está gravado — com `veiculo` e os campos vazios. O `"h"` do fake genérico
+  // nunca bateria, e a guarda não seria exercitada.
+  const PAYLOAD_GRAVADO = {
+    veiculo: "M",
+    endereco_coleta: "RUA A, 100, ALDEOTA",
+    endereco_entrega: "RUA B, 200, MEIRELES",
+    responsavel_coleta: "Ana",
+    responsavel_entrega: "João",
+    observacao: "",
+    descricao: "",
+  };
+  const COTADO = {
+    ...EM_MONTAGEM,
+    state: "COTADO",
+    payload: PAYLOAD_GRAVADO,
+    payload_hash: payloadHash(PAYLOAD_GRAVADO as never),
+    quote: { valor_centavos: 1250, km: 2.1, cotado_em: "2026-10-25T12:00:00Z" },
+  };
+
+  it("⭐ reenviar os MESMOS campos não regrava, não derruba cotação, não reverte", async () => {
+    bancoComConta({ emMontagem: COTADO });
+    const r = (await crmEntregasRascunhar.handler(
+      {
+        endereco_coleta: "RUA A, 100, ALDEOTA",
+        endereco_entrega: "RUA B, 200, MEIRELES",
+        responsavel_coleta: "Ana",
+        responsavel_entrega: "João",
+      } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.cotacao_derrubada).toBe(false);
+    expect(consultas.filter((c) => c.texto.includes("set payload ="))).toHaveLength(0);
+    expect(consultas.filter((c) => c.texto.includes("set state ="))).toHaveLength(0);
+  });
+
+  it("⭐ `rascunhar({})` também não derruba nada — o payload fica igual", async () => {
+    bancoComConta({ emMontagem: COTADO });
+    const r = (await crmEntregasRascunhar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.cotacao_derrubada).toBe(false);
+    expect(consultas.filter((c) => c.texto.includes("set payload ="))).toHaveLength(0);
+    expect(consultas.filter((c) => c.texto.includes("set state ="))).toHaveLength(0);
+  });
+
+  it("⭐ com a janela ABERTA e nada mudando, manda esperar — não reemitir o resumo", async () => {
+    bancoComConta({
+      emMontagem: {
+        ...COTADO,
+        state: "AGUARDANDO_CONFIRMACAO",
+        confirm_expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+      },
+    });
+    const r = (await crmEntregasRascunhar.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.proximo_passo).toBe("esperar_resposta_do_cliente");
+    expect(consultas.filter((c) => c.texto.includes("set state ="))).toHaveLength(0);
+  });
+
+  it("mudar UM campo continua derrubando a cotação e revertendo (SPEC-02 §3, I-1)", async () => {
+    // A cerca do outro lado: a guarda não pode valer quando algo MUDOU.
+    bancoComConta({ emMontagem: COTADO });
+    const r = (await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua Nova, 1, Centro" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.cotacao_derrubada).toBe(true);
+    expect(consultas.filter((c) => c.texto.includes("set payload ="))).toHaveLength(1);
+    expect(consultas.filter((c) => c.texto.includes("set state ="))).not.toHaveLength(0);
   });
 });
 

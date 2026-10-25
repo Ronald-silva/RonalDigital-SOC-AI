@@ -229,6 +229,51 @@ export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
     const canonico = canonicalizarPayload(payload);
     const hash = payloadHash(payload);
 
+    // ⚠️ NADA MUDOU: não regravar, e não reverter nada.
+    //
+    // `regravarPayload` limpa `quote`, `confirm_requested_at` e
+    // `confirm_expires_at` — sempre, mesmo gravando um payload IDÊNTICO. Com o
+    // modelo chamando `rascunhar` a cada resposta do cliente (medido: 6 de 6
+    // chamadas numa conversa real), uma chamada que não traz novidade custava
+    // uma cotação perdida, uma chamada a mais à transportadora e um resumo
+    // repetido — sem nada ter mudado.
+    //
+    // ⚠️ Esta guarda só é segura porque AGUARDANDO_CONFIRMACAO deixou de ser
+    // armadilha. Até `pedir_confirmacao` parar de recusar com `sem_cotacao`
+    // (falso) e mandar cotar, esta reversão era a ÚNICA saída do laço medido em
+    // 23/10 — e tirá-la o teria tornado permanente. A ordem importava.
+    //
+    // I-1 não é afrouxado: as cinco condições comparam o hash GRAVADO com o
+    // RECALCULADO. Payload idêntico quer dizer que o resumo que o cliente leu
+    // continua descrevendo este pedido, que é exatamente o que a condição 3
+    // exige. O que muda é só não destruir uma autorização válida à toa.
+    if (emMontagem && emMontagem.payloadHash === hash) {
+      const janelaAberta =
+        emMontagem.state === "AGUARDANDO_CONFIRMACAO" &&
+        emMontagem.confirmExpiresAt !== null &&
+        new Date(emMontagem.confirmExpiresAt).getTime() > Date.now();
+      return {
+        pedido: emMontagem.seq,
+        ref_code: emMontagem.refCode,
+        veiculo: VEICULO_DO_PILOTO,
+        payload: canonico,
+        falta: faltando,
+        pronto_para_cotar: faltando.length === 0,
+        cotacao_derrubada: false,
+        nada_mudou: true,
+        ...(janelaAberta
+          ? {
+              proximo_passo: "esperar_resposta_do_cliente",
+              expira_em: emMontagem.confirmExpiresAt,
+              mensagem:
+                "nada mudou neste pedido, e o resumo já foi enviado ao cliente. NÃO reenvie o " +
+                "resumo e NÃO cote de novo: espere a resposta dele e chame " +
+                "`crm_entregas_confirmar` com a mensagem exatamente como ele escreveu.",
+            }
+          : {}),
+      };
+    }
+
     // Já havia um em montagem: o cliente corrigiu algo. Regravar derruba a
     // cotação e o token de confirmação (SPEC-02 §3) — um SIM antigo não vale
     // para um pedido que mudou (I-1).
@@ -327,6 +372,35 @@ export const crmEntregasCotar: McpToolDefinition<typeof cotarShape> = {
       : null;
     if (!emMontagem) {
       return { permitido: false, motivo: "sem_pedido", mensagem: "não há pedido montado nesta conversa — use `crm_entregas_rascunhar` antes." };
+    }
+
+    // ⚠️ COM A JANELA DE CONFIRMAÇÃO ABERTA, a cotação fica CONGELADA.
+    //
+    // O resumo que o cliente leu afirma um valor, e é esse que o SIM autoriza.
+    // Recotar por baixo dele troca a cotação sem o cliente saber — e I-1
+    // (condição 4, `resumoContemCodigoEValor`) passa a recusar com
+    // `resumo_nao_saiu`, que manda "envie o resumo antes", enquanto
+    // `pedir_confirmacao` responde "não reenvie, espere o cliente". Dois
+    // conselhos opostos: o laço de 23/10 com outra roupa.
+    //
+    // Enquanto a janela vale, o pedido não pode mudar — toda correção passa por
+    // `rascunhar`, que derruba cotação e token e volta o estado. Então não há
+    // o que recotar, e recusar aqui não tranca nada: vencida a janela, volta a
+    // ser cotável.
+    const janelaAberta =
+      emMontagem.state === "AGUARDANDO_CONFIRMACAO" &&
+      emMontagem.confirmExpiresAt !== null &&
+      new Date(emMontagem.confirmExpiresAt).getTime() > Date.now();
+    if (janelaAberta) {
+      return {
+        permitido: false,
+        motivo: "resumo_ja_enviado",
+        expira_em: emMontagem.confirmExpiresAt,
+        mensagem:
+          "o resumo deste pedido já foi enviado com um valor, e ele vale até o cliente " +
+          "responder. NÃO cote de novo: espere a resposta dele e chame `crm_entregas_confirmar` " +
+          "com a mensagem exatamente como ele escreveu.",
+      };
     }
 
     const { limites } = lerLimites(conta.limits);

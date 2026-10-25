@@ -1,0 +1,16 @@
+=== CONTROLE: a C1-b SOZINHA seria regressão ===
+guarda da C1-b aplicada, conserto do laço de pedir_confirmacao REVERTIDO
+
+===== e a saída que existe hoje =====
+
+9. rascunhar({}) — a reversão que a C1-b queria tirar
+  -> ok (pedido, ref_code, veiculo, payload, falta)
+  estado: {"seq":14,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+10. cotar
+  -> RECUSOU motivo=resumo_ja_enviado — "o resumo deste pedido já foi enviado com um valor, e ele vale até o cliente responder. NÃO cote de novo: espere a resposta dele e chame `crm_entregas_confirmar` com a mensagem exatamente como ele escreveu."
+  estado: {"seq":14,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}
+
+11. pedir_confirmacao
+  -> RECUSOU motivo=sem_cotacao — "o pedido ainda não foi cotado — chame `crm_entregas_cotar` antes."
+  estado: {"seq":14,"state":"AGUARDANDO_CONFIRMACAO","revision":2,"tem_cotacao":true,"tem_token":true}

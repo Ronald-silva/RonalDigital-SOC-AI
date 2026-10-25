@@ -23,6 +23,7 @@ import { z } from "zod";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { resolverContaDoContato } from "@/lib/entregas/autorizacao";
 import { payloadHash, transicionar } from "@/lib/entregas/estados";
+import type { EstadoDeEntrega } from "@/lib/entregas/estados";
 import { estadoAposSolicitar, lerSolicitar } from "@/lib/entregas/gateway/respostas";
 import { chamar } from "@/lib/entregas/gateway/transporte";
 import { lerLimites, precoDivulgavel, tetoEmCentavos } from "@/lib/entregas/limites";
@@ -141,7 +142,69 @@ export const crmEntregasPedirConfirmacao: McpToolDefinition<typeof pedirShape> =
     if (!base.ok) return base.resposta;
     const { db, conta, pedido } = base;
 
-    if (pedido.state !== "COTADO") {
+    // ⚠️ AGUARDANDO_CONFIRMACAO ERA UMA ARMADILHA, e ela produziu um laço real.
+    //
+    // Esta guarda era `if (pedido.state !== "COTADO")` com a frase "o pedido
+    // ainda não foi cotado" — que num pedido em AGUARDANDO_CONFIRMACAO é
+    // FALSA: a cotação está lá. E ela manda o modelo ao `cotar`, que só
+    // transiciona a partir de RASCUNHO. Então:
+    //
+    //   pedir_confirmacao → recusa falsa → cotar (queima uma chamada REAL à
+    //   transportadora, sem mudar o estado) → pedir_confirmacao → ...
+    //
+    // Medido em 25/10/2026 contra o banco, e observado DUAS vezes em conversas
+    // reais (`api_audit_log`, 23/10 22:10:24–22:10:30 e 22:30:53–22:31:00). As
+    // duas saídas foram o modelo chamar `rascunhar`, que reverte o estado — um
+    // escape por acaso, não por desenho.
+    //
+    // A correção não é afrouxar o estado exigido: é parar de afirmar o falso e
+    // dar a cada caso o seu caminho.
+    let estadoAtual: EstadoDeEntrega = pedido.state;
+    let revisaoAtual = pedido.revision;
+
+    if (estadoAtual === "AGUARDANDO_CONFIRMACAO") {
+      const expira = pedido.confirmExpiresAt;
+      const vencido = !expira || new Date(expira).getTime() <= Date.now();
+
+      if (!vencido) {
+        // A janela está ABERTA: o resumo já saiu e o cliente ainda não
+        // respondeu. Reabrir reenviaria o mesmo resumo e reiniciaria os 10
+        // minutos — o que I-1 conta como uma autorização nova para algo que o
+        // cliente já leu. O caminho daqui é esperar e chamar `confirmar`.
+        return {
+          permitido: false,
+          motivo: "resumo_ja_enviado",
+          expira_em: expira,
+          mensagem:
+            "o resumo deste pedido JÁ foi enviado e a janela de confirmação está aberta. NÃO " +
+            "reenvie o resumo e NÃO peça o valor de novo: espere a resposta do cliente e chame " +
+            "`crm_entregas_confirmar` com a mensagem dele exatamente como ele escreveu.",
+        };
+      }
+
+      // Vencida, a janela se fecha voltando a COTADO — é a transição que a
+      // SPEC-02 §3 prevê ("token vencido"), e é o que devolve ao pedido um
+      // caminho para a frente em vez de deixá-lo preso.
+      const voltou = await transicionar(
+        db,
+        pedido.id,
+        "AGUARDANDO_CONFIRMACAO",
+        "COTADO",
+        revisaoAtual,
+        ctx.organizationId,
+      );
+      if (!voltou) {
+        return {
+          permitido: false,
+          motivo: "pedido_mudou",
+          mensagem: "o pedido mudou enquanto eu reabria a confirmação. Cote de novo.",
+        };
+      }
+      estadoAtual = "COTADO";
+      revisaoAtual = voltou.revision;
+    }
+
+    if (estadoAtual !== "COTADO") {
       return {
         permitido: false,
         motivo: "sem_cotacao",
@@ -176,7 +239,8 @@ export const crmEntregasPedirConfirmacao: McpToolDefinition<typeof pedirShape> =
       pedido.id,
       "COTADO",
       "AGUARDANDO_CONFIRMACAO",
-      pedido.revision,
+      // A revisão ATUAL, não a da leitura: a reabertura acima já a incrementou.
+      revisaoAtual,
       ctx.organizationId,
     );
     if (!movida) {

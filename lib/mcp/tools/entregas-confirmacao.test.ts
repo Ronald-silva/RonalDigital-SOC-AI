@@ -263,6 +263,63 @@ describe("⭐ I-3: resposta que não se entende vira INCERTO, nunca segunda cham
   });
 });
 
+describe("⭐ AGUARDANDO_CONFIRMACAO não é armadilha — o laço medido em 23/10", () => {
+  // Medido em 25/10/2026, direto contra o banco: num pedido em
+  // AGUARDANDO_CONFIRMACAO o `pedir_confirmacao` recusava com `sem_cotacao` —
+  // "o pedido ainda não foi cotado" — com `quote` PREENCHIDA. A frase é falsa,
+  // e ela manda o modelo ao `cotar`, que só transiciona a partir de RASCUNHO.
+  //
+  //   pedir_confirmacao -> recusa falsa -> cotar (queima chamada REAL à
+  //   transportadora) -> pedir_confirmacao -> a mesma recusa -> ...
+  //
+  // O laço aconteceu DUAS vezes em conversas reais (`api_audit_log`, 23/10
+  // 22:10:24–22:10:30 e 22:30:53–22:31:00), e as duas saídas foram o modelo
+  // chamar `rascunhar`, que reverte o estado por acaso.
+  const VENCIDO = () => new Date(Date.now() - 60_000).toISOString();
+  const transicoes = () =>
+    consultas.filter((c) => c.texto.includes("set state =")).map((c) => String(c.valores[0]));
+
+  it("⭐ com a janela ABERTA, a recusa diz a VERDADE e não manda cotar", async () => {
+    cenario({ state: "AGUARDANDO_CONFIRMACAO" }); // token válido por 5 min
+    const r = (await crmEntregasPedirConfirmacao.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.permitido).toBe(false);
+    expect(r.motivo, "`sem_cotacao` é falso: a cotação existe").not.toBe("sem_cotacao");
+    expect(String(r.mensagem)).not.toMatch(/cot(ar|e|ação)/i);
+    // O caminho que SAI daqui é esperar o cliente e chamar `confirmar`.
+    expect(String(r.mensagem)).toMatch(/confirmar/);
+    expect(transicoes(), "nada a transicionar: a janela está aberta").toEqual([]);
+  });
+
+  it("⭐ com a janela VENCIDA, reabre em vez de prender (SPEC-02 §3)", async () => {
+    cenario({ state: "AGUARDANDO_CONFIRMACAO", confirmExpira: VENCIDO() });
+    const r = (await crmEntregasPedirConfirmacao.handler({} as never, ctx())) as Record<string, unknown>;
+
+    expect(r.permitido, "token vencido tem saída: volta a COTADO e abre de novo").not.toBe(false);
+    expect(r.pedido).toBe(7);
+    expect(transicoes()).toEqual(["COTADO", "AGUARDANDO_CONFIRMACAO"]);
+  });
+
+  it("⭐ nenhuma recusa afirma 'não foi cotado' quando a cotação EXISTE", async () => {
+    // A cerca geral: é a afirmação falsa que cria o laço, não o estado.
+    for (const state of ["COTADO", "AGUARDANDO_CONFIRMACAO"]) {
+      consultas.length = 0;
+      cenario({ state });
+      const r = (await crmEntregasPedirConfirmacao.handler({} as never, ctx())) as Record<string, unknown>;
+      if (r.permitido === false) {
+        expect(r.motivo, `${state} recusou com sem_cotacao tendo cotação`).not.toBe("sem_cotacao");
+      }
+    }
+  });
+
+  it("RASCUNHO continua com `sem_cotacao` — ali a frase é verdadeira", async () => {
+    cenario({ state: "RASCUNHO" });
+    const r = (await crmEntregasPedirConfirmacao.handler({} as never, ctx())) as Record<string, unknown>;
+    expect(r.motivo).toBe("sem_cotacao");
+    expect(String(r.mensagem)).toMatch(/cotar/);
+  });
+});
+
 describe("pedir_confirmacao (SPEC-04 §5.3)", () => {
   it("exige COTADO: sem cotação não abre janela", async () => {
     cenario({ state: "RASCUNHO" });

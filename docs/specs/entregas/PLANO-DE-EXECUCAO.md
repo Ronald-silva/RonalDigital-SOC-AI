@@ -491,26 +491,48 @@ escrito — "funciona", ou "não funciona e foi consertado assim".
 
 ---
 
-### C1-b · `rascunhar` sem novidade derruba a cotação (achado lateral, aberto)
+### C1-b · `AGUARDANDO_CONFIRMACAO` era uma armadilha ✅
 
-**Medido em 25/10, não consertado de propósito.** Depois da mescla, uma chamada
-que não traz campo novo produz o MESMO payload — e o handler chama
-`regravarPayload` de todo jeito, que limpa a cotação e o token e volta o estado
-a `RASCUNHO`. Medido sobre um pedido `COTADO`: `payload_hash` idêntico, cotação
-derrubada. Saída em
-`evidence/c1-corrigir-sem-perder/achado-lateral-chamada-sem-novidade.txt`.
+> **FEITA em 25/10.** E ela virou o contrário do que esta seção dizia: a C1-b,
+> **como estava escrita**, era uma regressão. Evidência em
+> `evidence/c1b-aguardando-confirmacao/`.
 
-O modelo chama `rascunhar({})` de verdade (4 das 24 chamadas registradas), mas
-sempre no **início** da conversa, quando ainda não há cotação — então o caminho
-não foi observado na ponta.
+**O que esta seção afirmava:** que `rascunhar({})` sobre um pedido `COTADO`
+derruba a cotação à toa, e que a guarda óbvia é não regravar quando o hash não
+muda. A guarda estava certa. **A ordem de aplicá-la é que era fatal.**
 
-**Por que ficou aberto:** a guarda óbvia (não regravar quando o hash não muda)
-mexe no ponto que derruba o token de confirmação, e esse token é o invariante
-**I-1** — um SIM antigo não vale para um pedido que mudou. Afrouxá-lo por engano
-custa mais que a cotação desperdiçada. Pede medição e sabotagem próprias.
+**O que a medição achou.** `pedir_confirmacao` recusava um pedido em
+`AGUARDANDO_CONFIRMACAO` com `sem_cotacao` — *"o pedido ainda não foi cotado"* —
+**com a cotação preenchida**. A frase é falsa, e manda o modelo ao `cotar`, que
+só transiciona a partir de `RASCUNHO`. Laço fechado, e cada volta queima uma
+chamada REAL à transportadora.
 
-**Não é regressão da mescla:** antes dela, `rascunhar({})` sobre um `COTADO`
-apagava o payload inteiro.
+**Aconteceu duas vezes em conversas reais** (`api_audit_log`, 23/10
+22:10:24–22:10:30 e 22:30:53–22:31:00). As duas saídas foram o modelo chamar
+`rascunhar` — **exatamente a reversão que a C1-b queria tirar.** Ela não era
+desperdício: era a única porta, aberta por acaso.
+
+**O controle que fecha o argumento:** com a guarda da C1-b aplicada e o conserto
+do laço revertido, as três portas fecham e o pedido não anda mais
+(`controle-c1b-sozinha-prende.txt`). É a regressão que teria sido entregue.
+
+**O conserto, em três partes que dependem uma da outra:**
+
+1. `pedir_confirmacao` para de afirmar o falso — janela aberta vira
+   `resumo_ja_enviado` ("espere o cliente e chame `confirmar`"), janela vencida
+   volta a `COTADO` e reabre (a transição que a SPEC-02 §3 já previa), e
+   `RASCUNHO` segue com `sem_cotacao`, onde a frase é verdadeira
+2. `cotar` congela a cotação com a janela aberta — senão o resumo que o cliente
+   leu passa a afirmar um valor que não é mais o do pedido, e I-1 recusa com
+   `resumo_nao_saiu`: o mesmo laço com outra roupa
+3. **só então** a C1-b: hash igual quer dizer não regravar e não reverter
+
+**⭐ A lição, e ela é sobre método, não sobre código.** A C1-b foi deixada
+aberta na sessão anterior com a justificativa de que "a guarda mexe no token de
+confirmação e pede medição própria". A medição própria não confirmou o receio —
+achou outro, maior, e mostrou que a correção na ordem errada teria piorado o
+produto. **Fase 1 completa antes do conserto não é cerimônia:** aqui ela foi a
+diferença entre consertar e quebrar.
 
 ---
 
@@ -593,6 +615,6 @@ tabela, então não marque o que não foi provado pela tela.**
 | B1 ficha da Central | ✅ feita | 24/10 | tela `/app/entregas`, rotas `GET/POST /api/v1/entregas/pedidos`, [ADR-0008](../../adr/0008-a-central-tem-tela-e-o-codigo-volta-por-ela.md); prova de tela com o `SOC-0002` REAL em `evidence/b1-ficha-da-central/` (20 medições). **O que NÃO cobre:** o `#codigo` por mensagem da SPEC-05 §4 segue sem código, `#descartar` também, e a prova não é em banco fresco — essa é a spec de e2e, na PARTE_5 do CI |
 | B2 consulta de andamento | ✅ feita | 25/10 | prova em par com WhatsApp real e o código REAL `1253243` em `evidence/b2-andamento-da-entrega/` (6 turnos de cliente). O par fechou; a 4ª pergunta achou um defeito e ele foi consertado na causa (`lib/entregas/tools/situacao-sem-codigo.ts`), com o conserto provado pela tela. **O que NÃO cobre:** `solicitar` segue sem rodar (D1), um só modelo, e 8 dos 10 estados sem código só por unitário |
 | C1 caminhos da conversa | ⏳ 1 de 5 | 25/10 | **situação 1 ("muda de ideia no meio")**: medida, defeito real, consertado na causa em `mesclarPedido` — o pedido perdia 5 de 6 campos a cada correção, 4 em silêncio. Medição nos dois lados (ferramenta + as 24 chamadas reais do modelo) em `evidence/c1-corrigir-sem-perder/`. Provada pela tela com WhatsApp real: **6 chamadas de `rascunhar` com um campo cada e zero reenvios**; a mudança de ideia e a `observacao` sozinha preservaram tudo, e a ficha chegou completa à Central (captura). O "sim" foi a `TRANSFERIDO` sem nenhum `solicitar`. **O que NÃO cobre:** `descricao` na ponta, a criação na transportadora (D1), e as outras 4 situações da C1 |
-| C1-b `rascunhar` sem novidade derruba a cotação | ⬜ aberta | 25/10 | achado lateral da C1, **medido e não consertado de propósito** — a guarda mexe no token de confirmação (I-1) e pede medição própria. Saída em `evidence/c1-corrigir-sem-perder/achado-lateral-chamada-sem-novidade.txt` |
+| C1-b `AGUARDANDO_CONFIRMACAO` era armadilha | ✅ feita | 25/10 | a medição inverteu a tarefa: a C1-b sozinha **prenderia** o pedido. O defeito real era `pedir_confirmacao` recusando com motivo FALSO e criando um laço que queima cotação — observado 2× em conversa real. Consertado em 3 partes dependentes, com o controle que prova a ordem, em `evidence/c1b-aguardando-confirmacao/`. **O que NÃO cobre:** sem prova de tela (precisaria de um cliente que demore >10 min), e `confirmar` não foi tocado |
 | D1 preço e criação em produção | 🔒 travada | — | aguarda Sr. Raimundo |
 | E1 aproximar do upstream | ⬜ aberta | — | — |
