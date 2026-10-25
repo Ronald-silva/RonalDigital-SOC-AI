@@ -1,0 +1,80 @@
+{
+  "00_entrou_em": "http://192.168.18.4:3000/app/inbox",
+  "01_hub_do_crm_no_menu": true,
+  "02_porta_entregas_no_hub": true,
+  "03_rotulo_da_porta": "EntregasOs pedidos que o assistente montou e esperam ser criados no pa",
+  "04_url_da_tela": "http://192.168.18.4:3000/app/entregas",
+  "05_ficha_visivel": true,
+  "06_pedidos_na_fila": 1,
+  "07_blocos_da_ficha": [
+    {
+      "titulo": "Coleta",
+      "campos": [
+        "Responsável",
+        "Origem",
+        "Endereço"
+      ],
+      "valores": [
+        "Ronald",
+        "Jura Express (conta de teste)",
+        "Rua Equador, 67, Montese"
+      ]
+    },
+    {
+      "titulo": "Entrega",
+      "campos": [
+        "Responsável",
+        "Destino",
+        "Endereço"
+      ],
+      "valores": [
+        "aline",
+        "aline",
+        "Rua Cuiabá, 980, Henrique Jorge"
+      ]
+    },
+    {
+      "titulo": "Pedido",
+      "campos": [
+        "Nº do Pedido",
+        "Veículo"
+      ],
+      "valores": [
+        "SOC-0002",
+        "Moto"
+      ]
+    },
+    {
+      "titulo": "O que o assistente já fez",
+      "campos": [],
+      "valores": []
+    }
+  ],
+  "08_copiou_so_o_endereco_da_entrega": {
+    "naTela": "Rua Cuiabá, 980, Henrique Jorge",
+    "colado": "Rua Cuiabá, 980, Henrique Jorge",
+    "igual": true
+  },
+  "09_nao_copiou_o_da_coleta": true,
+  "10_ficha_inteira_colada": "Coleta Responsável: Ronald Origem: Jura Express (conta de teste) Endereço: Rua Equador, 67, Montese  Entrega Responsável: aline Destino: aline Endereço: Rua Cuiabá, 980, Henrique Jorge  Pedido Nº do Pedido: SOC-0002 Veículo: Moto",
+  "11_ficha_tem_valor_em_reais": false,
+  "12_linha_do_valor_cotado": "Cotou R$ 1,00 às 23/10/2026, 21:06 — este valor é a cotação, não o preço a cobrar. Quem calcula o valor da entrega é o painel, ao salvar.",
+  "13_1280px_sem_scroll_horizontal": {
+    "sw": 1280,
+    "cw": 1280,
+    "ok": true
+  },
+  "14_ref_code_na_tela": "SOC-0002",
+  "14b_recibo_na_tela": [
+    "Pedido SOC-0002 fechado com o código 9083232."
+  ],
+  "15_codigo_registrado": "9083232",
+  "16_pedido_ainda_na_fila": 0,
+  "17_fila_vazia_agora": true,
+  "18_fila_pela_rota_depois": 0,
+  "19_390px_sem_scroll_horizontal": {
+    "sw": 390,
+    "cw": 390,
+    "ok": true
+  }
+}

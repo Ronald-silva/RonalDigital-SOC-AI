@@ -50,7 +50,7 @@ Todas levam `organization_id NOT NULL`. As tabelas **não** entram no `baseline.
 
 ## 3. Estados e transições
 
-Dez estados. **Terminais:** `CRIADO`, `REJEITADO`, `ABANDONADO` e `TRANSFERIDO`. `INCERTO` só sai por ação humana. Qualquer transição fora da tabela lança erro tipado. Nunca existe volta de `ENVIANDO` para `CONFIRMADO`: é o que impede o retry cego (I-3).
+Dez estados. **Terminais:** `CRIADO`, `REJEITADO` e `ABANDONADO`. `INCERTO` e `TRANSFERIDO` só saem por ação humana — e cada um por uma saída só ([ADR-0008](../../adr/0008-a-central-tem-tela-e-o-codigo-volta-por-ela.md): `TRANSFERIDO` era terminal aqui enquanto a SPEC-05 §4 já exigia `TRANSFERIDO → CRIADO`; as duas specs se contradiziam e venceu a que descreve o mecanismo). Qualquer transição fora da tabela lança erro tipado. Nunca existe volta de `ENVIANDO` para `CONFIRMADO`: é o que impede o retry cego (I-3).
 
 Toda transição é `UPDATE … SET state = $para, revision = revision + 1 WHERE id = $id AND state = $de AND revision = $esperada`, e só quem atualiza uma linha vence (I-2).
 
@@ -68,6 +68,7 @@ Toda transição é `UPDATE … SET state = $para, revision = revision + 1 WHERE
 | `ENVIANDO` | `REJEITADO` | Gateway | Erro definitivo e explícito da API |
 | `ENVIANDO` | `INCERTO` | Gateway ou cron | Timeout, erro de rede, resposta sem `cod`, ou `requested` sem `finished` por mais de 2 min \[Hip\] |
 | `INCERTO` | `CRIADO` | Central | Código informado por pessoa (SPEC-05) |
+| `TRANSFERIDO` | `CRIADO` | Central | Código informado por pessoa, pela tela de entregas ou pelo comando (SPEC-05 §4). Nada neste caminho chama `solicitar`: não é retentativa, e por isso não fere I-3 |
 | `INCERTO` | `ABANDONADO` | Central | Confirmou no painel que a entrega não foi criada |
 | `RASCUNHO`, `COTADO` ou `AGUARDANDO_CONFIRMACAO` | `ABANDONADO` | Cliente ou tempo | Cliente desiste, ou 24 h sem mensagem do cliente \[Hip\] |
 | `RASCUNHO`, `COTADO` ou `AGUARDANDO_CONFIRMACAO` | `TRANSFERIDO` | Handoff | Fora do perfil, valor acima do teto, pedido de humano e demais motivos da SPEC-01 §6 |

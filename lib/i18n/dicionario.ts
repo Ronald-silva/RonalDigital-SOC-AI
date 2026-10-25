@@ -15468,6 +15468,74 @@ export const DICIONARIO: Traducoes = {
   "Nenhum negócio com este campo de data neste período.": {
     es: "Ningún negocio con este campo de fecha en este período.",
   },
+
+  // ── Módulo de entregas: a fila da Central (B1) ─────────────────────────
+  // Os RÓTULOS da ficha (Coleta, Responsável, Nº do Pedido…) NÃO estão aqui de
+  // propósito: são os nomes dos campos do painel do TEM ENTREGA, que só existe
+  // em português, e a ficha serve para casar palavra por palavra com ele. Ver o
+  // cabeçalho de `lib/entregas/central/ficha.ts`.
+  Entregas: { es: "Entregas" },
+  "Os pedidos que o assistente montou e esperam ser criados no painel.": {
+    es: "Los pedidos que el asistente armó y esperan ser creados en el panel.",
+  },
+  "Os pedidos que o assistente montou e esperam ser criados no painel da transportadora.": {
+    es: "Los pedidos que el asistente armó y esperan ser creados en el panel del transportista.",
+  },
+  "Pedidos na fila": { es: "Pedidos en la fila" },
+  Pedido: { es: "Pedido" },
+  "Copiar a ficha": { es: "Copiar la ficha" },
+  "Ficha copiada": { es: "Ficha copiada" },
+  "Confira no painel antes": { es: "Revise en el panel antes" },
+  "Procure este pedido no painel ANTES de criar: o envio automático não terminou e a entrega pode já existir. Criar de novo cobraria duas vezes.":
+    {
+      es: "Busque este pedido en el panel ANTES de crearlo: el envío automático no terminó y la entrega puede ya existir. Crearla de nuevo cobraría dos veces.",
+    },
+  "O que o assistente já fez": { es: "Lo que el asistente ya hizo" },
+  Cotou: { es: "Cotizó" },
+  "este valor é a cotação, não o preço a cobrar": {
+    es: "este valor es la cotización, no el precio a cobrar",
+  },
+  "Quem calcula o valor da entrega é o painel, ao salvar.": {
+    es: "Quien calcula el valor de la entrega es el panel, al guardar.",
+  },
+  "Não houve cotação neste pedido.": { es: "No hubo cotización en este pedido." },
+  "Enviou o resumo ao cliente às": { es: "Envió el resumen al cliente a las" },
+  "A hora do SIM dele está na conversa.": { es: "La hora del SÍ está en la conversación." },
+  "Já digitei no painel": { es: "Ya lo registré en el panel" },
+  "Cole aqui o código que o painel da transportadora devolveu. É ele que deixa o assistente responder quando o cliente perguntar pela entrega.":
+    {
+      es: "Pegue aquí el código que devolvió el panel del transportista. Es lo que permite al asistente responder cuando el cliente pregunte por la entrega.",
+    },
+  "Código da entrega": { es: "Código de la entrega" },
+  Registrar: { es: "Registrar" },
+  "Pedido {pedido} fechado com o código {codigo}.": {
+    es: "Pedido {pedido} cerrado con el código {codigo}.",
+  },
+  "Nenhum pedido esperando. Quando o assistente passar um pedido, ele aparece aqui.": {
+    es: "Ningún pedido esperando. Cuando el asistente pase un pedido, aparecerá aquí.",
+  },
+  "Não foi possível carregar a fila.": { es: "No fue posible cargar la fila." },
+  "Pedido inválido.": { es: "Pedido inválido." },
+  "Banco indisponível.": { es: "Base de datos no disponible." },
+  "O módulo de entregas não está instalado nesta instalação. Peça ao administrador para instalar em Configurações da instalação › Módulos.":
+    {
+      es: "El módulo de entregas no está instalado en esta instalación. Pida al administrador que lo instale en Configuración de la instalación › Módulos.",
+    },
+  "Este pedido não existe nesta organização.": { es: "Este pedido no existe en esta organización." },
+  "Este pedido não está esperando o código: ele ainda está sendo montado na conversa. Recarregue a fila.":
+    {
+      es: "Este pedido no está esperando el código: todavía se está armando en la conversación. Recargue la fila.",
+    },
+  "Este pedido já tem código registrado. Confira na fila antes de criar outra entrega no painel.":
+    {
+      es: "Este pedido ya tiene código registrado. Revise la fila antes de crear otra entrega en el panel.",
+    },
+  "Este código já está registrado em outro pedido desta conta. Confira o número no painel.": {
+    es: "Este código ya está registrado en otro pedido de esta cuenta. Revise el número en el panel.",
+  },
+  "O código tem letras, números, ponto, hífen ou sublinhado.": {
+    es: "El código tiene letras, números, punto, guion o guion bajo.",
+  },
 };
 
 /**

@@ -663,6 +663,12 @@ export const AUDIT_ACTIONS = [
   "honorarios.contrato_criado",
   "honorarios.parcela_criada",
   "honorarios.parcela_paga",
+  // Módulo opcional de entregas (ADR-0002). UMA ação, e ela é o único ponto em
+  // que uma pessoa muda o estado de uma solicitação pela tela: a Central digitou
+  // a entrega no painel do TEM ENTREGA e registra aqui o código devolvido
+  // (SPEC-05 §4). O metadata leva `ref_code` e `tem_entrega_cod` — os dois
+  // números da reconciliação —, e nunca nome nem endereço (SPEC-00 P-10).
+  "entregas.codigo_registrado",
   "fidelidade.ponto_dado",
   "fidelidade.ponto_resgatado",
   "financeiro.recorrencia_gerada",

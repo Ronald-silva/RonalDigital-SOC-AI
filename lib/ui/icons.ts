@@ -111,6 +111,10 @@ export {
   Lock,
   LockOpen,
   Receipt,
+  // entregas (módulo de entregas): a moto do piloto. Não `Truck` nem `Package` —
+  // o piloto é entrega de MOTO (`VEICULO_DO_PILOTO = "M"`), e o ícone que
+  // promete caminhão ou caixa promete o que o módulo não faz.
+  Moped,
   Tag,
   Question,
   Keyboard,

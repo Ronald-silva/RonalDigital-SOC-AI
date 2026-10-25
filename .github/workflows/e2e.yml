@@ -1139,7 +1139,19 @@ jobs:
       # posição na lista NÃO decide a ordem de execução — no job 108983924934
       # ela rodou em 39º de 77, e a parte inteira passou (77 passed). Medido:
       # 16,1 s de caso.
+      #
+      # `entregas-ficha-da-central` entrou em 2026-10-24 (Tarefa B1 do módulo de
+      # entregas) e mora AQUI pelo mesmo motivo da vizinha acima: o seed dela
+      # instala o módulo `entregas` pelo caminho de verdade
+      # (`fn_modulo_instalar`), e instalar é da instalação e não se desfaz —
+      # depois dela o menu de Atendimento tem uma porta a mais. As duas specs
+      # que LEEM a lista de módulos (`recursos-opcionais` e, por tabela,
+      # `painel-de-configuracao-da-instalacao`) estão na PARTE_6, outra parte,
+      # outro banco: é o que mantém esta instalação fora do que elas medem.
+      # PREVISÃO, não medida: ~1 min de caso. NÃO MEDIDO: se a parte inteira
+      # passa com o módulo instalado — quem mede é o e2e do PR que a trouxe.
       SPECS_PARTE_5: >-
+        entregas-ficha-da-central.spec.ts
         extensoes-da-instalacao.spec.ts
         admin-credencial-google.spec.ts
         admin-gestao-de-tenants.spec.ts

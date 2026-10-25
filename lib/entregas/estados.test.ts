@@ -19,7 +19,7 @@ import {
   type PayloadDeEntrega,
 } from "./estados";
 
-/** SPEC-02 §3, uma linha por par (de → para). 18 pares. */
+/** SPEC-02 §3, uma linha por par (de → para). 19 linhas, 18 pares distintos. */
 const PERMITIDAS: ReadonlyArray<readonly [EstadoDeEntrega, EstadoDeEntrega]> = [
   ["RASCUNHO", "COTADO"],
   ["COTADO", "RASCUNHO"],
@@ -33,6 +33,10 @@ const PERMITIDAS: ReadonlyArray<readonly [EstadoDeEntrega, EstadoDeEntrega]> = [
   ["ENVIANDO", "INCERTO"],
   ["INCERTO", "CRIADO"],
   ["INCERTO", "ABANDONADO"],
+  // ADR-0008: a Central informa o código que digitou no painel. A SPEC-05 §4 já
+  // exigia este par ("TRANSFERIDO ou INCERTO" → CRIADO) e a tabela da SPEC-02 §3
+  // listava só o gêmeo acima.
+  ["TRANSFERIDO", "CRIADO"],
   ["RASCUNHO", "ABANDONADO"],
   ["COTADO", "ABANDONADO"],
   ["AGUARDANDO_CONFIRMACAO", "ABANDONADO"],
@@ -84,10 +88,10 @@ describe("T-12 — a tabela de transições da SPEC-02 §3", () => {
     expect(ESTADOS).toHaveLength(10);
   });
 
-  it("controle: a transcrição tem 17 pares distintos (18 linhas, 1 repetida por grupo)", () => {
+  it("controle: a transcrição tem 18 pares distintos (19 linhas, 1 repetida por grupo)", () => {
     // Sem este caso, um par a mais ou a menos na transcrição acima deixaria o teste
     // abaixo verde provando outra tabela.
-    expect(SET_PERMITIDAS.size).toBe(17);
+    expect(SET_PERMITIDAS.size).toBe(18);
   });
 
   it.each(PERMITIDAS)("passa: %s → %s", async (de, para) => {
@@ -111,8 +115,8 @@ describe("T-12 — a tabela de transições da SPEC-02 §3", () => {
         expect(db.query, `${de} → ${para} tocou o banco`).not.toHaveBeenCalled();
       }
     }
-    // 10×10 = 100 pares; 17 permitidos; 83 fora (inclui os 10 auto-pares).
-    expect(fora).toBe(83);
+    // 10×10 = 100 pares; 18 permitidos; 82 fora (inclui os 10 auto-pares).
+    expect(fora).toBe(82);
   });
 
   it("o erro carrega de e para, e um código estável", async () => {
@@ -132,8 +136,10 @@ describe("T-12 — a tabela de transições da SPEC-02 §3", () => {
     ).rejects.toBeInstanceOf(TransicaoInvalidaError);
   });
 
-  it("os terminais (CRIADO, REJEITADO, ABANDONADO, TRANSFERIDO) não têm saída", async () => {
-    for (const terminal of ["CRIADO", "REJEITADO", "ABANDONADO", "TRANSFERIDO"] as const) {
+  it("os terminais (CRIADO, REJEITADO, ABANDONADO) não têm saída", async () => {
+    // `TRANSFERIDO` saiu desta lista pela ADR-0008 e ganhou um caso próprio
+    // abaixo — ele tem UMA saída, e só por ação de pessoa.
+    for (const terminal of ["CRIADO", "REJEITADO", "ABANDONADO"] as const) {
       for (const para of ESTADOS) {
         await expect(transicionar(dbFalso(), ID, terminal, para, 0, ORG)).rejects.toBeInstanceOf(
           TransicaoInvalidaError,
@@ -145,6 +151,22 @@ describe("T-12 — a tabela de transições da SPEC-02 §3", () => {
   it("INCERTO só sai por CRIADO ou ABANDONADO (ação humana)", async () => {
     const saidas = ESTADOS.filter((p) => SET_PERMITIDAS.has(CHAVE("INCERTO", p))).sort();
     expect(saidas).toEqual(["ABANDONADO", "CRIADO"]);
+  });
+
+  it("TRANSFERIDO só sai por CRIADO, e só por ação de pessoa (ADR-0008)", async () => {
+    // A entrega criada à mão no painel tem de poder voltar a ser "criada" aqui,
+    // senão o registro afirma para sempre que ela não existe. O que NÃO pode é
+    // TRANSFERIDO virar caminho de volta à montagem ou ao envio: um pedido que
+    // já foi para a Central não recomeça sozinho, e nenhuma saída daqui chama
+    // `solicitar`.
+    const saidas = ESTADOS.filter((p) => SET_PERMITIDAS.has(CHAVE("TRANSFERIDO", p)));
+    expect(saidas).toEqual(["CRIADO"]);
+    for (const para of ESTADOS.filter((p) => p !== "CRIADO")) {
+      await expect(
+        transicionar(dbFalso(), ID, "TRANSFERIDO", para, 0, ORG),
+        `TRANSFERIDO → ${para}`,
+      ).rejects.toBeInstanceOf(TransicaoInvalidaError);
+    }
   });
 
   it("o UPDATE é atômico: casa id, organização, estado de origem e revisão, e sobe a revisão", async () => {

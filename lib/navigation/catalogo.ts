@@ -471,6 +471,39 @@ export const NAV_CATALOG = [
     modulo: "financeiro",
   },
   {
+    // ENTREGAS — a fila da Central (módulo de entregas, B1).
+    //
+    // ⚠️ ESTA PORTA JÁ ESTEVE EM "atendimento", COM `sidebar: true`, e as duas
+    // escolhas estavam erradas — por regra MEDIDA, não por gosto. A suíte
+    // reprovou nas duas:
+    //
+    //   · `porta-do-modulo-ligado` ("todo grupo com porta de módulo TEM hub"):
+    //     "atendimento" não tem hub, e `sidebarGroups` reduz o filtro a
+    //     `sidebar` justamente porque nenhuma porta de módulo caía em grupo sem
+    //     hub. Com o módulo desligado a porta some; num grupo sem hub, LIGADO
+    //     ela dependeria de `settings` e o caminho anunciado passaria a mentir.
+    //   · `interface-por-empresa` ("15 itens no menu lateral, folga 0 — é o teto
+    //     da dobra a 1280x900"): `sidebar: true` fez 16. Esse teto é medido em
+    //     tela, e o gate conta o catálogo INTEIRO, não a instalação de quem não
+    //     tem o módulo.
+    //
+    // Então ela mora onde a Comanda mora, e pelo mesmo critério já escrito
+    // acima: é uso diário de quem está com o cliente esperando, e o grupo do
+    // CRM tem hub. Chega-se por CRM › Ver tudo em CRM › "O dia a dia da venda",
+    // e pelo ⌘K digitando "entrega".
+    href: "/app/entregas",
+    label: "Entregas",
+    description: "Os pedidos que o assistente montou e esperam ser criados no painel.",
+    icon: "Moped",
+    group: "crm",
+    section: "O dia a dia da venda",
+    // `agent`, como o Inbox: a ficha traz nome, endereço e telefone de cliente
+    // de terceiro, e quem abre também registra o código do painel.
+    minRole: "agent",
+    // SEM `sidebar` — ver o aviso acima. Não é esquecimento.
+    modulo: "entregas",
+  },
+  {
     // O catálogo financeiro: contas, formas de pagamento e plano de contas.
     //
     // Fica em "Sua empresa" pelo mesmo motivo dos tipos de agendamento — é onde

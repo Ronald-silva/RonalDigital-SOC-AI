@@ -182,6 +182,46 @@ tela em ambiente fresco (DoD 12).
 
 ---
 
+### B1 — o que ela deixou pronto (24/10)
+
+Feita. Não refazer. O que existe hoje:
+
+- `/app/entregas` — fila dos pedidos em `TRANSFERIDO` e `INCERTO`, por organização,
+  com o `INCERTO` na frente (é o urgente da SPEC-05 §2)
+- a ficha na ordem medida do painel (§7.5.6), com botão de copiar por campo e um
+  para a ficha inteira; campo sem valor não aparece (AC-05-02)
+- "Já digitei no painel": o código volta, o pedido vai a `CRIADO` e sai da fila
+- porta em Atendimento › Entregas, só onde o módulo está instalado
+- o valor cotado aparece rotulado como cotação, com a hora, e **fora** de tudo o
+  que os botões copiam (ADR-0007)
+
+**O que a B1 NÃO fez, e não deve ser suposto:** o comando `#codigo {n} {cod}` por
+mensagem (SPEC-05 §4) continua sem código — quem o quiser abre tarefa própria; e
+`#descartar {n}` (`INCERTO → ABANDONADO`) também.
+
+**⚠️ Dois achados da prova de tela, e o primeiro vale para a venda.**
+
+1. **Menu personalizado esconde a porta.** Numa organização com lista explícita
+   de áreas (`organizations.interface_settings.destinos` — o perfil enxuto que um
+   script aplicou aqui), a lista vence **até módulo ligado**
+   (`destinosDaInterface`, em `lib/navigation/interface.ts`). O gate de
+   navegação fica verde (a porta está no catálogo) e a tela não aparece no hub.
+   Conserto por tela: Configurações › Organização › Menu lateral › Personalizar
+   áreas visíveis › marcar Entregas. **Medido antes e depois**, em
+   `evidence/b1-ficha-da-central/README.md`.
+
+   A regra que isenta o preset do produto (`SIMPLIFICADA`) não isenta lista
+   escrita por script, e o argumento do próprio comentário vale para as duas
+   ("quem escolheu num dia em que a porta não existia não decidiu nada sobre
+   ela"). Mudar isso é do **núcleo**, não deste módulo: fica aqui registrado
+   para quem quiser pegar, com ADR.
+
+2. **Registrar o código não deixava recibo** — a fila esvaziava e a tela ficava
+   muda. Consertado na própria B1: a tela confirma qual pedido fechou com qual
+   código. Nenhum teste teria achado isso; a tela achou.
+
+---
+
 ### B2 · O cliente pergunta "onde está minha entrega?" e a agente responde
 
 **Por que dá para fazer agora:** a API devolve o status **por extenso**, no campo
@@ -189,7 +229,10 @@ tela em ambiente fresco (DoD 12).
 exatamente o que o invariante I-5 autoriza. Não precisa de preço nem de criação.
 
 **Depende de:** B1 passo 3 — o código da entrega tem que voltar para o nosso
-lado. Sem ele não há o que consultar.
+lado. Sem ele não há o que consultar. **Isso já existe desde 24/10** (botão "Já
+digitei no painel"), então a B2 não tem mais bloqueio — e `crm_entregas_consultar`
+já lê `descstatus`. O que falta medir é a conversa: o cliente perguntando pelo
+WhatsApp e recebendo o andamento.
 
 **Pronto quando:** cliente pergunta pelo WhatsApp e recebe o andamento que a API
 afirmou, sem a agente traduzir letra de status por conta própria.
@@ -271,13 +314,20 @@ para dentro por merge).
 ```
 A1  🔒 travada — virou pergunta à Unionsystem, junto com a D1
 A2  ✅ feita em 24/10
-B1  ⭐ a próxima — é o que se mostra ao cliente
-B1     é o que se mostra ao cliente — onde a economia dele aparece
-B2     pequena, e depende do B1
+B1  ✅ feita em 24/10 — a tela da Central, a ficha ordenada e a volta do código
+B2  ⭐ a próxima — pequena, e o código já volta pela tela da B1
 C1     a mais longa; uma situação por sessão
 D1     quando o Sr. Raimundo responder
 E1     sessão própria, quando houver folga
 ```
+
+> **Atualizado em 24/10 (fim da B1):** a B1 abriu uma correção de doutrina que
+> vale ler antes de pegar a B2 — a SPEC-02 §3 e a SPEC-05 §4 se contradiziam
+> sobre `TRANSFERIDO → CRIADO` (uma dizia terminal, a outra exigia a transição),
+> e a [ADR-0008](../../adr/0008-a-central-tem-tela-e-o-codigo-volta-por-ela.md)
+> decidiu pela SPEC-05. Duas faltas medidas entraram como \[NC\] na SPEC-05 §7:
+> a hora em que o cliente confirmou não é guardada em lugar nenhum, e o que
+> `ORIGEM`/`DESTINO` significam no painel segue sem medição.
 
 ---
 
@@ -290,8 +340,8 @@ tabela, então não marque o que não foi provado pela tela.**
 | --- | --- | --- | --- |
 | A1 criação no ambiente de demonstração | 🔒 travada | 24/10 | chaves publicadas mortas (§8.1); login `demo` recusa; e a demonstração roda **1.43** contra a **2.1.39** da Jura (§8.2) — virou pergunta à Unionsystem |
 | A2 falso opt-out | ✅ feita | 24/10 | `69b06e993` + `c647383eb`; tela em `evidence/a2-motivo-de-parada/`. **Falta** o turno real ponta a ponta — o README diz o que a prova não cobre |
-| B1 ficha da Central | ⬜ aberta | — | — |
-| B2 consulta de andamento | ⬜ aberta | — | depende de B1 |
+| B1 ficha da Central | ✅ feita | 24/10 | tela `/app/entregas`, rotas `GET/POST /api/v1/entregas/pedidos`, [ADR-0008](../../adr/0008-a-central-tem-tela-e-o-codigo-volta-por-ela.md); prova de tela com o `SOC-0002` REAL em `evidence/b1-ficha-da-central/` (20 medições). **O que NÃO cobre:** o `#codigo` por mensagem da SPEC-05 §4 segue sem código, `#descartar` também, e a prova não é em banco fresco — essa é a spec de e2e, na PARTE_5 do CI |
+| B2 consulta de andamento | ⬜ aberta | — | **destravada:** o código já volta pela tela da B1 |
 | C1 caminhos da conversa | ⬜ aberta | — | — |
 | D1 preço e criação em produção | 🔒 travada | — | aguarda Sr. Raimundo |
 | E1 aproximar do upstream | ⬜ aberta | — | — |

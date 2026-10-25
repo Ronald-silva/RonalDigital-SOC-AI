@@ -188,6 +188,11 @@ describe("hubSections", () => {
       "/app/tasks/planos",
       "/app/calls",
       "/app/comandas",
+      // A fila da Central do módulo de entregas (B1), ao lado da comanda e pelo
+      // mesmo critério: uso diário de quem está com o cliente esperando, e sem
+      // `sidebar` porque o menu está no teto da dobra. Porta de módulo mora em
+      // grupo COM hub — ver `porta-do-modulo-ligado`.
+      "/app/entregas",
       "/app/products",
       "/app/imports",
       "/app/settings/tenant/pipelines",

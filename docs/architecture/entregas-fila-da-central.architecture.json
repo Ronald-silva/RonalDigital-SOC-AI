@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Entregas — a fila da Central",
+    "subtitle": "a ficha na ordem do painel, e o código que volta por ela",
+    "output": "entregas-fila-da-central.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "cliente", "label": "Cliente (WhatsApp)" },
+    { "id": "motor", "label": "Motor" },
+    { "id": "dados", "label": "Banco" },
+    { "id": "ui", "label": "Tela da Central" },
+    { "id": "externo", "label": "TEM ENTREGA" }
+  ],
+  "mainPath": ["conversa", "confirmar", "transferido", "fila-rota", "tela", "painel", "codigo-rota", "criado", "consultar"],
+  "nodes": [
+    {
+      "id": "conversa",
+      "lane": "cliente",
+      "col": 1,
+      "type": "frontend",
+      "label": "Conversa de WhatsApp",
+      "sublabel": "pede a entrega, corrige, confirma"
+    },
+    {
+      "id": "confirmar",
+      "lane": "motor",
+      "col": 2,
+      "type": "backend",
+      "label": "crm_entregas_confirmar",
+      "sublabel": "I-1 em código; conta em observação não chama a API"
+    },
+    {
+      "id": "transferido",
+      "lane": "dados",
+      "col": 3,
+      "type": "database",
+      "label": "delivery_requests TRANSFERIDO",
+      "sublabel": "payload + quote; uma em montagem por conversa"
+    },
+    {
+      "id": "fila-rota",
+      "lane": "motor",
+      "col": 4,
+      "type": "backend",
+      "label": "GET /api/v1/entregas/pedidos",
+      "sublabel": "filaDaCentral: organização no WHERE e em todo JOIN"
+    },
+    {
+      "id": "ficha",
+      "lane": "motor",
+      "col": 4,
+      "type": "backend",
+      "label": "lib/entregas/central/ficha.ts",
+      "sublabel": "ordem medida do painel; campo sem valor sai"
+    },
+    {
+      "id": "tela",
+      "lane": "ui",
+      "col": 5,
+      "type": "frontend",
+      "label": "/app/entregas",
+      "sublabel": "fila + ficha copiável; porta no menu Atendimento"
+    },
+    {
+      "id": "painel",
+      "lane": "externo",
+      "col": 6,
+      "type": "external",
+      "label": "Painel do TEM ENTREGA",
+      "sublabel": "a PESSOA cria a entrega e lê o código"
+    },
+    {
+      "id": "codigo-rota",
+      "lane": "motor",
+      "col": 7,
+      "type": "backend",
+      "label": "POST /entregas/pedidos/:id/codigo",
+      "sublabel": "um UPDATE: código + CRIADO + revisão"
+    },
+    {
+      "id": "criado",
+      "lane": "dados",
+      "col": 8,
+      "type": "database",
+      "label": "tem_entrega_cod + state CRIADO",
+      "sublabel": "escreve uma vez (tem_entrega_cod is null)"
+    },
+    {
+      "id": "audit",
+      "lane": "dados",
+      "col": 8,
+      "type": "database",
+      "label": "api_audit_log",
+      "sublabel": "entregas.codigo_registrado: ref_code + código, sem pessoa"
+    },
+    {
+      "id": "consultar",
+      "lane": "motor",
+      "col": 9,
+      "type": "backend",
+      "label": "crm_entregas_consultar",
+      "sublabel": "sem código responde 'ainda não foi criado' (I-4)"
+    }
+  ],
+  "edges": [
+    { "from": "conversa", "to": "confirmar", "label": "mensagem crua do cliente" },
+    { "from": "confirmar", "to": "transferido", "label": "conta em observação: transfere com a ficha" },
+    { "from": "transferido", "to": "fila-rota", "label": "pedido entra na fila (INCERTO primeiro)" },
+    { "from": "fila-rota", "to": "ficha", "label": "payload + rótulo da conta" },
+    { "from": "ficha", "to": "tela", "label": "blocos na ordem do painel" },
+    { "from": "fila-rota", "to": "tela", "label": "409 sem o módulo instalado" },
+    { "from": "tela", "to": "painel", "label": "a pessoa copia campo por campo" },
+    { "from": "painel", "to": "tela", "label": "devolve o código da entrega" },
+    { "from": "tela", "to": "codigo-rota", "label": "botão 'Já digitei no painel'" },
+    { "from": "codigo-rota", "to": "criado", "label": "TRANSFERIDO/INCERTO → CRIADO (ADR-0008)" },
+    { "from": "codigo-rota", "to": "audit", "label": "quem registrou, quando, qual código" },
+    { "from": "criado", "to": "consultar", "label": "agora há o que consultar" },
+    { "from": "consultar", "to": "conversa", "label": "responde o andamento que a API escreveu (I-5)" },
+    { "from": "criado", "to": "fila-rota", "label": "sai da fila: o laço de retorno da tela" }
+  ]
+}

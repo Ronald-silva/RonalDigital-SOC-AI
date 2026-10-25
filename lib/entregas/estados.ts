@@ -36,12 +36,21 @@ export const ESTADOS = [
 
 export type EstadoDeEntrega = (typeof ESTADOS)[number];
 
-/** Sem saída. `INCERTO` não está aqui: ele só sai por ação humana, mas sai. */
+/**
+ * Sem saída. `INCERTO` não está aqui: ele só sai por ação humana, mas sai.
+ *
+ * ⚠️ `TRANSFERIDO` SAIU desta lista (ADR-0008). Ele era terminal porque nada
+ * trazia o código de volta quando a Central criava a entrega no painel — e o
+ * efeito disso era uma mentira durável: uma entrega que EXISTE ficava registrada
+ * para sempre como "transferida", nunca como criada. Hoje a Central fecha o
+ * pedido pela tela de entregas, e `TRANSFERIDO → CRIADO` existe pela mesma razão
+ * que `INCERTO → CRIADO` sempre existiu: é pessoa informando um fato do painel,
+ * não retentativa de criação.
+ */
 export const ESTADOS_TERMINAIS = [
   "CRIADO",
   "REJEITADO",
   "ABANDONADO",
-  "TRANSFERIDO",
 ] as const satisfies readonly EstadoDeEntrega[];
 
 /** Os estados em que há UMA entrega em montagem por conversa (índice parcial do banco). */
@@ -52,8 +61,14 @@ export const ESTADOS_EM_MONTAGEM = [
 ] as const satisfies readonly EstadoDeEntrega[];
 
 /**
- * SPEC-02 §3, por estado de origem. 17 pares. A entrada `(novo) → RASCUNHO` não
+ * SPEC-02 §3, por estado de origem. 18 pares. A entrada `(novo) → RASCUNHO` não
  * está aqui: criar é `criarRascunho`, que não parte de um estado.
+ *
+ * O 18º par é `TRANSFERIDO → CRIADO` (ADR-0008): a SPEC-05 §4 já o afirmava
+ * desde o começo ("a solicitação está em `TRANSFERIDO` ou `INCERTO`" → `CRIADO`)
+ * e a tabela da SPEC-02 §3 só listava o gêmeo `INCERTO → CRIADO`. As duas specs
+ * se contradiziam; venceu a que, sem ela, deixa o módulo sem caminho de volta
+ * para o código da entrega.
  */
 export const TRANSICOES: Readonly<Record<EstadoDeEntrega, readonly EstadoDeEntrega[]>> = {
   RASCUNHO: ["COTADO", "ABANDONADO", "TRANSFERIDO"],
@@ -62,10 +77,12 @@ export const TRANSICOES: Readonly<Record<EstadoDeEntrega, readonly EstadoDeEntre
   CONFIRMADO: ["ENVIANDO"],
   ENVIANDO: ["CRIADO", "REJEITADO", "INCERTO"],
   INCERTO: ["CRIADO", "ABANDONADO"],
+  // Pessoa da Central informa o código que o painel devolveu (SPEC-05 §4).
+  // NÃO é retentativa: nada aqui chama `solicitar`, e o código vem de fora.
+  TRANSFERIDO: ["CRIADO"],
   CRIADO: [],
   REJEITADO: [],
   ABANDONADO: [],
-  TRANSFERIDO: [],
 };
 
 export function transicaoPermitida(de: EstadoDeEntrega, para: EstadoDeEntrega): boolean {
