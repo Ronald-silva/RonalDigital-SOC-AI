@@ -3,10 +3,63 @@
 Criado em 2026-10-20 · **reescrito em 2026-10-24**, quando três das quatro perguntas
 originais já tinham sido respondidas por medição.
 
-> **Estado:** não enviadas.
->
-> Quando forem, registrar a data aqui. Quando as respostas vierem, elas viram \[Doc\] na
-> [referência](referencia-api-tem-entrega-v2.md) e fecham linhas da SPEC-00 §5.
+> **Estado:** as perguntas 1, 2 e 3 foram enviadas ao Sr. Raimundo por WhatsApp em
+> **24/10/2026, 13:42**. Ele respondeu em **25/10/2026, 11:36–11:37**, e **só uma das
+> três foi respondida**. As 4 a 7 seguem sem enviar.
+
+---
+
+## ⚠️ A resposta de 25/10 — o que ela fecha e o que NÃO fecha
+
+**Medir uma resposta é o mesmo trabalho que medir um sistema:** ler o que foi dito, não
+o que se esperava ouvir. Transcrição literal, pelo WhatsApp:
+
+> **Raimundo** (citando o bloco inteiro das três perguntas): *"Pode fazer por ela. 👍🏼"*
+> **Raimundo:** *"Ele é lançado no sistema e o robô tenta achar o motoboy mais próximo"*
+
+### ✅ Pergunta 2 — RESPONDIDA, e é a resposta perigosa
+
+*"Ele é lançado no sistema e o robô tenta achar o motoboy mais próximo"* quer dizer
+**não é isolada**: criar entrega por essa conta dispara busca de motoboy de verdade.
+
+Esta seção já trazia a regra escrita para este caso — *"se for 'aciona de verdade':
+precisamos de conta de homologação antes de qualquer teste"* —, e o atenuante também já
+estava medido: o painel tem botão **Cancelar Entrega**, então um engano é desfeito por
+uma pessoa, ainda que o motoboy possa já ter se movido.
+
+### ❌ Pergunta 1 — NÃO respondida, e é a que trava o preço
+
+Ele não disse se a tabela é real ou de teste. **O R$ 1,00 para qualquer distância segue
+sem explicação**, e portanto a [ADR-0007](../../adr/0007-a-cotacao-e-a-cobranca-divergem.md)
+continua de pé: a agente **não** diz valor, e `preco_divulgavel` **não** vira.
+
+Nada no que ele escreveu autoriza destravar isso — e tratar "pode fazer por ela" como se
+autorizasse seria exatamente o erro que esta casa chama de medir contra a régua errada.
+
+### ❌ Pergunta 3 — NÃO respondida
+
+Não disse se existe conta de homologação com a Unionsystem.
+
+### O que "Pode fazer por ela. 👍🏼" é, e o que não é
+
+É uma resposta **citando o bloco inteiro**, então não endereça pergunta nenhuma em
+particular. A leitura natural é *"pode testar com essa conta"* — autorização do dono da
+conta, que é dele para dar.
+
+**Mas não se trata uma frase ambígua como autorização para um ato que põe um motoboy na
+rua.** Decisão do dono do projeto em 25/10: pedir confirmação explícita, nomeando o ato,
+antes do primeiro `solicitar` real.
+
+### O caminho que isto abre
+
+O [ADR-0007](../../adr/0007-a-cotacao-e-a-cobranca-divergem.md) já descreve a medição que
+destravaria o preço: **cotar uma rota, criar aquela entrega, e ler a fatura — nessa
+ordem**. Uma única entrega real, numa rota que o dono do projeto controle, faria isso
+**e** exercitaria o `solicitar` pela primeira vez **e** fecharia a terceira trava
+(`estadoAposSolicitar`, que a [ADR-0006](../../adr/0006-o-que-a-documentacao-da-api-fechou-e-abriu.md)
+deixou aberta). É o que a tarefa A1 queria do ambiente de demonstração e não conseguiu.
+
+---
 
 ## O que JÁ foi respondido, e não se pergunta mais
 
