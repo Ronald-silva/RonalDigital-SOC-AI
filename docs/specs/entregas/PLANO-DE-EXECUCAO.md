@@ -41,24 +41,45 @@ Nenhuma é do produto; todas custam tempo e levam a conclusão errada.
    e log sem rodapé lê igual a "passou". Rode `pnpm vitest run --maxWorkers=2`
    (o conjunto é o mesmo, só a paralelização muda) e confira sempre as três
    linhas do rodapé — `Test Files`, `Tests` e `Errors` — contra o exit code.
-3. **Dez casos da suíte são VERMELHOS nesta máquina e VERDES no CI**, porque o
-   `tests/setup/vitest.setup.ts` carrega o `.env.local` para dentro do
-   `process.env` — e há testes cujo `describe` diz, por extenso, *"instalação
-   SEM `SUPABASE_DB_URL`"*. Com a variável presente eles medem outra coisa.
-   Medido em 25/10 por **controle**: `git stash push -- lib/ docs/`, rodar os
-   mesmos arquivos no HEAD limpo, comparar. São sempre estes cinco:
+3. **A suíte completa fecha com 11 vermelhos, e DEZ não são seus.** Mas eles
+   têm DUAS causas diferentes, e tratá-los como um bloco só é o erro:
 
-   | Arquivo | Casos | Causa |
+   **(a) Nove casos são o `.env.local` vazando para dentro do teste.** O
+   `tests/setup/vitest.setup.ts` carrega `.env`/`.env.local` no `process.env`
+   antes de importar qualquer código — e há testes que dependem da AUSÊNCIA de
+   uma variável. O `roteador-grava-o-roteiro` chega a dizê-lo no `describe`:
+   *"caminho HTTP (instalação sem `SUPABASE_DB_URL`)"*. Com a variável presente,
+   a rota toma o caminho do Postgres, os mocks de HTTP não são usados, e o teste
+   mede outra coisa.
+
+   | Arquivo | Casos | Variável |
    | --- | --- | --- |
-   | `lib/ai/dispatcher/rate-limit.test.ts` | 5 | `UPSTASH_*` do `.env.local` |
-   | `tests/unit/roteador-grava-o-roteiro.test.ts` | 2 | `SUPABASE_DB_URL` presente |
-   | `tests/unit/conversao-pelo-canal.test.ts` | 1 | idem |
-   | `tests/unit/janela-24h-recusa-quem-envia-por-token.test.ts` | 1 | idem |
-   | `tests/unit/permissao-lida-no-primeiro-render.test.tsx` | 1 | idem |
+   | `lib/ai/dispatcher/rate-limit.test.ts` | 5 | `UPSTASH_REDIS_REST_*` |
+   | `tests/unit/roteador-grava-o-roteiro.test.ts` | 2 | `SUPABASE_DB_URL` |
+   | `tests/unit/janela-24h-recusa-quem-envia-por-token.test.ts` | 1 | `.env.local` (não isolada) |
+   | `tests/unit/permissao-lida-no-primeiro-render.test.tsx` | 1 | `.env.local` (não isolada) |
 
-   **Não conserte nenhum deles achando que achou um defeito.** E não assuma a
-   lista: rode o controle, que é barato, antes de atribuir qualquer vermelho a
-   si mesmo.
+   **(b) Um caso é vermelho de verdade, e vem da `main` do PRODUTO** —
+   `tests/unit/conversao-pelo-canal.test.ts > com a conexão direta ligada, a
+   etapa segue por ela`. Falha **sem** `.env.local` e falha num worktree
+   limpo de `upstream/main`. Não é do fork, não é do ambiente, e não se
+   conserta aqui: é relato para o upstream.
+
+   **A medição decisiva, e ela é de 30 segundos** — tirar o `.env.local` do
+   caminho separa (a) de (b) de uma vez:
+
+   ```bash
+   mv .env.local .env.local.aside
+   pnpm vitest run <os arquivos>     # os de (a) ficam VERDES
+   mv .env.local.aside .env.local    # e confira com `diff` contra um backup
+   ```
+
+   ⚠️ **Esta entrada já nasceu errada uma vez.** A primeira versão dela
+   atribuía os quatro últimos ao `SUPABASE_DB_URL` "idem" — sem medir. Três
+   estavam errados: `janela-24h` e `permissao-lida` não citam essa variável, e
+   `conversao-pelo-canal` não é do ambiente nenhum. **Rode o controle antes de
+   atribuir causa**, que é a mesma regra que esta branch aplica a defeito de
+   produto.
 
 4. **`pnpm test:db` falha no fim por FALTA DE REDE, não por teste.** O último
    passo busca a última release publicada; sem rede ele aborta com
