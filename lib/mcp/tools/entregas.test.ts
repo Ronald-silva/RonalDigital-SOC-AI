@@ -480,6 +480,68 @@ describe("⭐ C1-b: chamada sem novidade não derruba a cotação", () => {
   });
 });
 
+describe("⭐ duas entregas na mesma mensagem: o pedido 1 some, e isso NÃO pode ser calado", () => {
+  // Medido em 31/10/2026 contra o banco real. A conversa monta um pedido por
+  // vez (SPEC-02 §2), e `rascunhar` não tem como dizer "este é NOVO": a segunda
+  // entrega entra por cima da primeira, que desaparece sem aviso.
+  //
+  // O caso pior é o da segunda que repete a coleta sem a reenviar: antes da
+  // mescla isso zerava a coleta e `falta` reclamava; depois dela o pedido vira
+  // um Frankenstein com `falta: []` — coleta de um, entrega e destinatário do
+  // outro. Restaurar o sinal é consertar o que a mescla calou.
+  const PRONTO = {
+    veiculo: "M",
+    endereco_coleta: "Rua Equador, 67, Montese",
+    endereco_entrega: "Av. Beira Mar, 1000, Meireles",
+    responsavel_coleta: "Ana",
+    responsavel_entrega: "Aline",
+    observacao: "",
+    descricao: "",
+  };
+  const EM_MONTAGEM_PRONTO = {
+    ...EM_MONTAGEM,
+    payload: PRONTO,
+    payload_hash: payloadHash(PRONTO as never),
+  };
+
+  it("⭐ a segunda entrega sobre um pedido COMPLETO é denunciada, com o que fazer", async () => {
+    bancoComConta({ emMontagem: EM_MONTAGEM_PRONTO });
+    const r = (await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua Barao de Studart, 500, Aldeota", responsavel_entrega: "Carlos" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.campos_trocados).toEqual(["endereco_entrega", "responsavel_entrega"]);
+    // A instrução viaja JUNTO com o dado — prompt sozinho já perdeu três vezes
+    // nesta branch (preço, promessa de aviso, reenvio de campos).
+    expect(String(r.mensagem)).toMatch(/outra entrega|um pedido por vez/i);
+    expect(String(r.mensagem)).toMatch(/sobrescrev|anterior/i);
+  });
+
+  it("⭐ corrigir UM campo é troca, mas não vira alarme de pedido novo", async () => {
+    // A cerca do outro lado: a correção legítima (a situação 1 da C1, provada
+    // pela tela em 25/10) não pode passar a gritar "outra entrega" a cada ajuste.
+    bancoComConta({ emMontagem: EM_MONTAGEM_PRONTO });
+    const r = (await crmEntregasRascunhar.handler(
+      { endereco_entrega: "Rua Barao de Studart, 500, Aldeota" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r.campos_trocados).toEqual(["endereco_entrega"]);
+    expect(r.mensagem, "uma correção não é pedido novo").toBeUndefined();
+  });
+
+  it("completar um pedido INCOMPLETO não denuncia nada", async () => {
+    bancoComConta({ emMontagem: EM_MONTAGEM });
+    const r = (await crmEntregasRascunhar.handler(
+      { observacao: "frágil" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+    expect(r.campos_trocados).toBeUndefined();
+    expect(r.mensagem).toBeUndefined();
+  });
+});
+
 describe("rascunhar (SPEC-04 §5.1)", () => {
   it("⭐ T-43: o que falta volta como lista, e não como erro", async () => {
     bancoComConta();

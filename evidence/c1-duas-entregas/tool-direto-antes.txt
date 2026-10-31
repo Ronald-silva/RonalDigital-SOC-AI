@@ -1,0 +1,35 @@
+CLIENTE: "preciso de duas entregas: uma da Rua Equador 67 Montese para a
+          Av Beira Mar 1000 Meireles pra Aline, e outra da Rua Pereira Filgueiras
+          200 Centro para a Rua Barao de Studart 500 Aldeota pro Carlos"
+
+### 1ª chamada — a PRIMEIRA entrega, completa
+   entrada: {"endereco_coleta":"Rua Equador, 67, Montese","endereco_entrega":"Av. Beira Mar, 1000, Meireles","responsavel_entrega":"Aline"}
+   resposta: pedido=16 ref=SOC-0016 falta=[]
+   em montagem no banco: 1
+     SOC-0016 (RASCUNHO): coleta="Rua Equador, 67, Montese" entrega="Av. Beira Mar, 1000, Meireles" quem="Aline"
+
+### 2ª chamada — a SEGUNDA entrega, completa
+   entrada: {"endereco_coleta":"Rua Pereira Filgueiras, 200, Centro","endereco_entrega":"Rua Barao de Studart, 500, Aldeota","responsavel_entrega":"Carlos"}
+   resposta: pedido=16 ref=SOC-0016 falta=[]
+   em montagem no banco: 1
+     SOC-0016 (RASCUNHO): coleta="Rua Pereira Filgueiras, 200, Centro" entrega="Rua Barao de Studart, 500, Aldeota" quem="Carlos"
+
+=== VEREDITO: o que sobrou ===
+pedidos em montagem: 1  (esperado para DUAS entregas: 2)
+A PRIMEIRA ENTREGA SUMIU. Sobrou só: SOC-0016
+   coleta="Rua Pereira Filgueiras, 200, Centro"  entrega="Rua Barao de Studart, 500, Aldeota"  quem="Carlos"
+
+
+=== E o caso pior: a segunda só diz o que MUDA ===
+
+### 1ª — entrega para a Aline
+   entrada: {"endereco_coleta":"Rua Equador, 67, Montese","endereco_entrega":"Av. Beira Mar, 1000, Meireles","responsavel_entrega":"Aline"}
+   resposta: pedido=17 ref=SOC-0017 falta=[]
+   em montagem no banco: 1
+     SOC-0017 (RASCUNHO): coleta="Rua Equador, 67, Montese" entrega="Av. Beira Mar, 1000, Meireles" quem="Aline"
+
+### 2ª — 'e outra para o Carlos, na Rua Barao de Studart 500 Aldeota' (mesma coleta, não repetida)
+   entrada: {"endereco_entrega":"Rua Barao de Studart, 500, Aldeota","responsavel_entrega":"Carlos"}
+   resposta: pedido=17 ref=SOC-0017 falta=[]
+   em montagem no banco: 1
+     SOC-0017 (RASCUNHO): coleta="Rua Equador, 67, Montese" entrega="Rua Barao de Studart, 500, Aldeota" quem="Carlos"

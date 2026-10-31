@@ -49,6 +49,7 @@ import {
 } from "@/lib/entregas/tools/dados";
 import {
   VEICULO_DO_PILOTO,
+  camposTrocados,
   enderecoParaApi,
   mesclarPedido,
   montar,
@@ -226,6 +227,27 @@ export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
     // que o modelo manda só o campo que acabou de aprender.
     const pedido = mesclarPedido(emMontagem?.payload, input as PedidoDoCliente);
     const { payload, faltando } = montar(pedido, limites, nome);
+
+    // ⚠️ CAMPO JÁ PREENCHIDO QUE MUDA DE VALOR — e o caso que isto denuncia é
+    // "o cliente pediu OUTRA entrega", medido em 31/10/2026.
+    //
+    // A conversa monta um pedido por vez (SPEC-02 §2) e esta tool não tem como
+    // dizer "este é NOVO": a segunda entrega entra por cima da primeira, que
+    // some sem aviso. A perda é anterior à mescla — mas antes dela o caso em
+    // que a segunda repete a coleta ficava BARULHENTO (o campo não reenviado
+    // zerava e `falta` reclamava), e depois virou silêncio: um pedido com a
+    // coleta de um e a entrega do outro, `falta: []`, pronto para cotar.
+    //
+    // Isto NÃO resolve o problema de fundo, que é de desenho. Resolve o
+    // silêncio, que é o que a mescla causou.
+    const trocados = camposTrocados(emMontagem?.payload, input as PedidoDoCliente);
+    const jaEstavaCompleto =
+      emMontagem !== null &&
+      montar(mesclarPedido(emMontagem.payload, {}), limites, nome).faltando.length === 0;
+    // Uma correção troca UM campo e é legítima (a situação 1 da C1, provada
+    // pela tela). Vários de uma vez, num pedido que já estava inteiro, é o
+    // desenho de um pedido diferente.
+    const pareceOutraEntrega = jaEstavaCompleto && trocados.length >= 2;
     const canonico = canonicalizarPayload(payload);
     const hash = payloadHash(payload);
 
@@ -339,6 +361,19 @@ export const crmEntregasRascunhar: McpToolDefinition<typeof rascunharShape> = {
       falta: faltando,
       pronto_para_cotar: faltando.length === 0,
       cotacao_derrubada: Boolean(emMontagem?.quote),
+      ...(trocados.length > 0 ? { campos_trocados: trocados } : {}),
+      // A instrução viaja JUNTO com o dado. Nesta branch o prompt sozinho já
+      // perdeu três vezes: o preço vazado, a promessa de aviso, e o reenvio de
+      // campos que o modelo nunca fez.
+      ...(pareceOutraEntrega
+        ? {
+            mensagem:
+              "ATENÇÃO: este pedido já estava completo e você acabou de trocar " +
+              `${trocados.length} campos de uma vez. Se o cliente pediu OUTRA entrega, saiba que ` +
+              "esta conversa monta UM PEDIDO POR VEZ e o anterior foi sobrescrito. Confirme com " +
+              "ele qual entrega vale agora, termine essa até o fim, e só então comece a próxima.",
+          }
+        : {}),
     };
   },
 };

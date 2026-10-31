@@ -11,6 +11,7 @@ import {
   OBRIGATORIOS,
   enderecoParaApi,
   enderecoServeParaCotar,
+  camposTrocados,
   mesclarPedido,
   montar,
 } from "./montagem";
@@ -199,5 +200,52 @@ describe("⭐ o que o cliente já disse não se perde quando ele corrige um camp
     // perdida em silêncio a cada correção, e nenhum caso acima pegaria.
     const tudo = Object.fromEntries(Object.keys(GRAVADO).map((k) => [k, `v-${k}`]));
     expect(mesclarPedido(tudo, {})).toEqual(tudo);
+  });
+});
+
+describe("⭐ trocar campo JÁ PREENCHIDO é visível — o cliente pode ter pedido OUTRA entrega", () => {
+  // Medido em 31/10/2026: o cliente pede duas entregas, a tool recebe a segunda,
+  // e o primeiro pedido some. É um pedido em montagem por conversa (SPEC-02 §2)
+  // e `rascunhar` não tem como dizer "este é novo".
+  //
+  // A perda é anterior à mescla. Mas ANTES dela o caso ficava barulhento —
+  // `falta: ["endereco_coleta"]` —, e DEPOIS virou silêncio: coleta do pedido 1,
+  // entrega do pedido 2, `falta: []`, pronto para cotar. Medido nos dois
+  // sentidos. Restaurar o sinal é consertar o que a mescla calou.
+  const GRAVADO = {
+    endereco_coleta: "Rua Equador, 67, Montese",
+    endereco_entrega: "Av. Beira Mar, 1000, Meireles",
+    responsavel_entrega: "Aline",
+  };
+
+  it("⭐ campo preenchido trocado por outro valor aparece em `camposTrocados`", () => {
+    expect(
+      camposTrocados(GRAVADO, {
+        endereco_entrega: "Rua Barao de Studart, 500, Aldeota",
+        responsavel_entrega: "Carlos",
+      }),
+    ).toEqual(["responsavel_entrega", "endereco_entrega"].sort());
+  });
+
+  it("completar campo VAZIO não é troca — é a construção progressiva normal", () => {
+    expect(camposTrocados({ endereco_coleta: "Rua Equador, 67, Montese" }, {
+      endereco_entrega: "Av. Beira Mar, 1000, Meireles",
+    })).toEqual([]);
+  });
+
+  it("repetir o MESMO valor não é troca", () => {
+    expect(camposTrocados(GRAVADO, { responsavel_entrega: "Aline" })).toEqual([]);
+  });
+
+  it("espaço e caixa não inventam troca", () => {
+    expect(camposTrocados(GRAVADO, { responsavel_entrega: "  Aline  " })).toEqual([]);
+  });
+
+  it("campo ausente na entrada não é troca", () => {
+    expect(camposTrocados(GRAVADO, {})).toEqual([]);
+  });
+
+  it("branco não apaga, então também não é troca", () => {
+    expect(camposTrocados(GRAVADO, { responsavel_entrega: "" })).toEqual([]);
   });
 });

@@ -45,6 +45,8 @@ const CAMPOS_DO_CLIENTE = [
   "descricao",
 ] as const satisfies readonly (keyof PedidoDoCliente)[];
 
+export type CampoDoCliente = (typeof CAMPOS_DO_CLIENTE)[number];
+
 /**
  * Cerca de compilação: campo novo em `PedidoDoCliente` que não entre na lista
  * acima quebra o `typecheck` aqui, em vez de ser perdido em silêncio na
@@ -97,6 +99,42 @@ export function mesclarPedido(
     else if (!vazio(velho)) pedido[campo] = velho as string;
   }
   return pedido;
+}
+
+/**
+ * Os campos JÁ PREENCHIDOS que esta chamada troca por outro valor.
+ *
+ * ─── Por que isto existe (medido em 31/10/2026) ─────────────────────────────
+ *
+ * O cliente pede DUAS entregas na mesma mensagem. A tool recebe a segunda, e o
+ * primeiro pedido some: é um pedido em montagem por conversa (SPEC-02 §2), e
+ * `rascunhar` não tem como dizer "este é um pedido NOVO".
+ *
+ * A perda é anterior à mescla, e nos dois casos o pedido 1 sumia calado. Mas
+ * ANTES da mescla o caso em que a segunda entrega repete a coleta ficava
+ * BARULHENTO — o campo não reenviado zerava e `falta` reclamava. DEPOIS dela
+ * virou silêncio: coleta do pedido 1, entrega e destinatário do pedido 2,
+ * `falta: []`, pronto para cotar. Um pedido que ninguém fez.
+ *
+ * Medido nos dois sentidos, sabotando a mescla. Restaurar o sinal é consertar o
+ * que a mescla calou — não é a solução do problema de fundo, que é a conversa
+ * só caber um pedido por vez e pede decisão de desenho.
+ *
+ * Completar campo VAZIO não é troca: isso é a construção progressiva normal, e
+ * acontece em todo pedido. Só conta substituir valor por valor DIFERENTE.
+ */
+export function camposTrocados(
+  gravado: Readonly<Record<string, unknown>> | null | undefined,
+  dito: PedidoDoCliente,
+): CampoDoCliente[] {
+  const trocados: CampoDoCliente[] = [];
+  for (const campo of CAMPOS_DO_CLIENTE) {
+    const novo = dito[campo];
+    const velho = gravado?.[campo];
+    if (vazio(novo) || vazio(velho)) continue;
+    if (String(novo).trim() !== String(velho).trim()) trocados.push(campo);
+  }
+  return trocados.sort();
 }
 
 /** Os campos que a agente precisa ter para cotar. */

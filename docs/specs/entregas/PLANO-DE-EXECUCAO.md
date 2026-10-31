@@ -417,8 +417,8 @@ na ordem. Falta medir o que a agente faz quando:
 | cliente muda de ideia no meio ("não, é na Beira Mar") | ✅ **FEITA 25/10 — não funcionava, consertada na causa, provada pela tela com WhatsApp real.** Ver abaixo; evidência em `evidence/c1-corrigir-sem-perder/` |
 | manda áudio em vez de texto | não medido |
 | dá endereço errado e corrige depois | não medido — mas é o **mesmo mecanismo** da primeira linha, e o conserto dela deve cobri-lo. *Deve* não é *medido*: continua aberta |
-| abandona na metade e volta duas horas depois | não medido |
-| pede duas entregas na mesma mensagem | não medido |
+| abandona na metade e volta duas horas depois | 🟡 **metade medida em 31/10:** **nada expira rascunho** — nenhum cron ou worker abandona rascunho parado (`git grep -ln delivery_requests -- app/api/v1/cron workers` devolve vazio). Ele fica em `RASCUNHO` para sempre e **bloqueia pedido novo naquela conversa**, que então se mistura nele (ver C1-c). Falta medir o MODELO: ele retoma, ou recomeça? |
+| pede duas entregas na mesma mensagem | 🟡 **medida 31/10 — NÃO funciona.** O pedido 1 some; o silêncio foi consertado, o **desenho não** (ver C1-c). Evidência em `evidence/c1-duas-entregas/` |
 | responde "sim" a uma confirmação antiga | **coberto** — a confirmação é amarrada ao resumo exato (invariante I-1) |
 
 ### C1 · situação 1 — o que ela achou (25/10)
@@ -536,6 +536,49 @@ diferença entre consertar e quebrar.
 
 ---
 
+> ⚠️ **Antes de qualquer demonstração, limpe o rascunho em montagem.** Nada o
+> expira, e um rascunho de uma sessão antiga faz o pedido novo do cliente se
+> MISTURAR nele, em silêncio (a razão está na C1-c logo abaixo):
+>
+> ```sql
+> update delivery_requests set state='ABANDONADO'
+>  where state in ('RASCUNHO','COTADO','AGUARDANDO_CONFIRMACAO');
+> ```
+
+### C1-c · duas entregas por conversa — DESENHO, não medido ⬜
+
+**Medido em 31/10 (`evidence/c1-duas-entregas/`):** a conversa monta **um pedido
+por vez** (índice parcial da SPEC-02 §2) e `rascunhar` não tem como dizer "este
+é NOVO". A segunda entrega entra por cima da primeira, que some.
+
+**O que já foi consertado:** só o **silêncio**. Quando a chamada troca dois ou
+mais campos JÁ preenchidos num pedido completo, a resposta traz `campos_trocados`
+e a instrução de conduzir uma entrega por vez. Um campo trocado é correção
+legítima e não dispara nada.
+
+⚠️ **E a metade silenciosa era MINHA.** O pedido 1 sempre sumiu calado, mas o
+caso em que a segunda entrega repete a coleta sem reenviá-la era BARULHENTO
+antes da mescla de 25/10 (`falta: ["endereco_coleta"]`) e virou silêncio depois
+dela (`falta: []`, com a coleta de um e a entrega do outro). Medido sabotando a
+mescla. A mescla segue certa para o que resolve; ela calou um sinal, e o sinal
+voltou.
+
+**O que FALTA, e é o principal:** atender duas entregas numa conversa. Três
+saídas, nenhuma barata:
+
+1. a tool ganha como dizer "é pedido novo" — mais superfície para o modelo
+   errar nos dois sentidos;
+2. o servidor detecta — heurístico; é o que o aviso faz hoje, e ele acerta
+   "parece", não "é";
+3. **vários pedidos por conversa** — mexe no índice parcial da SPEC-02 §2 e em
+   tudo que assume "o pedido desta conversa": `cotar`, `pedir_confirmacao` e
+   `confirmar` não recebem número de pedido.
+
+A (3) é a honesta e é grande. **Sessão própria, com brainstorming antes** — não
+se decide isso no meio de outra medição.
+
+---
+
 ## ETAPA D — Travada na Jura (não pegar antes da resposta)
 
 ### D1 · Destravar o preço e a criação em produção
@@ -614,7 +657,8 @@ tabela, então não marque o que não foi provado pela tela.**
 | A2 falso opt-out | ✅ feita | 24/10 | `69b06e993` + `c647383eb`; tela em `evidence/a2-motivo-de-parada/`. **Falta** o turno real ponta a ponta — o README diz o que a prova não cobre |
 | B1 ficha da Central | ✅ feita | 24/10 | tela `/app/entregas`, rotas `GET/POST /api/v1/entregas/pedidos`, [ADR-0008](../../adr/0008-a-central-tem-tela-e-o-codigo-volta-por-ela.md); prova de tela com o `SOC-0002` REAL em `evidence/b1-ficha-da-central/` (20 medições). **O que NÃO cobre:** o `#codigo` por mensagem da SPEC-05 §4 segue sem código, `#descartar` também, e a prova não é em banco fresco — essa é a spec de e2e, na PARTE_5 do CI |
 | B2 consulta de andamento | ✅ feita | 25/10 | prova em par com WhatsApp real e o código REAL `1253243` em `evidence/b2-andamento-da-entrega/` (6 turnos de cliente). O par fechou; a 4ª pergunta achou um defeito e ele foi consertado na causa (`lib/entregas/tools/situacao-sem-codigo.ts`), com o conserto provado pela tela. **O que NÃO cobre:** `solicitar` segue sem rodar (D1), um só modelo, e 8 dos 10 estados sem código só por unitário |
-| C1 caminhos da conversa | ⏳ 1 de 5 | 25/10 | **situação 1 ("muda de ideia no meio")**: medida, defeito real, consertado na causa em `mesclarPedido` — o pedido perdia 5 de 6 campos a cada correção, 4 em silêncio. Medição nos dois lados (ferramenta + as 24 chamadas reais do modelo) em `evidence/c1-corrigir-sem-perder/`. Provada pela tela com WhatsApp real: **6 chamadas de `rascunhar` com um campo cada e zero reenvios**; a mudança de ideia e a `observacao` sozinha preservaram tudo, e a ficha chegou completa à Central (captura). O "sim" foi a `TRANSFERIDO` sem nenhum `solicitar`. **O que NÃO cobre:** `descricao` na ponta, a criação na transportadora (D1), e as outras 4 situações da C1 |
+| C1 caminhos da conversa | ⏳ 2 de 5 | 25 e 31/10 | **situação 1 ("muda de ideia no meio")**: medida, defeito real, consertado na causa em `mesclarPedido` — o pedido perdia 5 de 6 campos a cada correção, 4 em silêncio. Medição nos dois lados (ferramenta + as 24 chamadas reais do modelo) em `evidence/c1-corrigir-sem-perder/`. Provada pela tela com WhatsApp real: **6 chamadas de `rascunhar` com um campo cada e zero reenvios**; a mudança de ideia e a `observacao` sozinha preservaram tudo, e a ficha chegou completa à Central (captura). O "sim" foi a `TRANSFERIDO` sem nenhum `solicitar`. **O que NÃO cobre:** `descricao` na ponta, a criação na transportadora (D1), e as outras 4 situações da C1 |
 | C1-b `AGUARDANDO_CONFIRMACAO` era armadilha | ✅ feita | 25/10 | a medição inverteu a tarefa: a C1-b sozinha **prenderia** o pedido. O defeito real era `pedir_confirmacao` recusando com motivo FALSO e criando um laço que queima cotação — observado 2× em conversa real. Consertado em 3 partes dependentes, com o controle que prova a ordem, em `evidence/c1b-aguardando-confirmacao/`. **O que NÃO cobre:** sem prova de tela (precisaria de um cliente que demore >10 min), e `confirmar` não foi tocado |
+| C1-c duas entregas por conversa | ⬜ aberta | 31/10 | medida: não funciona. O **silêncio** foi consertado (`camposTrocados`), o **desenho** não — atender duas entregas numa conversa mexe no índice parcial da SPEC-02 §2. Sessão própria, com brainstorming. Evidência em `evidence/c1-duas-entregas/` |
 | D1 preço e criação em produção | 🟡 1 de 3 respondida | 25/10 | **a criação NÃO é isolada** — *"o robô tenta achar o motoboy mais próximo"*. As perguntas 1 (tabela de preço) e 3 (homologação) **não** foram respondidas, então a ADR-0007 segue de pé e a agente não diz valor. O "pode fazer por ela" é resposta ao bloco inteiro, e não se trata frase ambígua como autorização para pôr motoboy na rua: confirmação explícita pedida. Detalhe em `perguntas-a-unionsystem.md` |
 | E1 aproximar do upstream | ⬜ aberta | — | — |

@@ -1,0 +1,39 @@
+CLIENTE: "preciso de duas entregas: uma da Rua Equador 67 Montese para a
+          Av Beira Mar 1000 Meireles pra Aline, e outra da Rua Pereira Filgueiras
+          200 Centro para a Rua Barao de Studart 500 Aldeota pro Carlos"
+
+### 1ª chamada — a PRIMEIRA entrega, completa
+   entrada: {"endereco_coleta":"Rua Equador, 67, Montese","endereco_entrega":"Av. Beira Mar, 1000, Meireles","responsavel_entrega":"Aline"}
+   resposta: pedido=20 ref=SOC-0020 falta=[]
+   em montagem no banco: 1
+     SOC-0020 (RASCUNHO): coleta="Rua Equador, 67, Montese" entrega="Av. Beira Mar, 1000, Meireles" quem="Aline"
+
+### 2ª chamada — a SEGUNDA entrega, completa
+   entrada: {"endereco_coleta":"Rua Pereira Filgueiras, 200, Centro","endereco_entrega":"Rua Barao de Studart, 500, Aldeota","responsavel_entrega":"Carlos"}
+   resposta: pedido=20 ref=SOC-0020 falta=[]
+   campos_trocados: ["endereco_coleta","endereco_entrega","responsavel_entrega"]
+   mensagem: "ATENÇÃO: este pedido já estava completo e você acabou de trocar 3 campos de uma vez. Se o cliente pediu OUTRA entrega, saiba que esta conversa monta UM PEDIDO POR VEZ e o anterior foi sobrescrito. Confirme com ele qual entrega vale agora, termine essa até o fim, e só então comece a próxima."
+   em montagem no banco: 1
+     SOC-0020 (RASCUNHO): coleta="Rua Pereira Filgueiras, 200, Centro" entrega="Rua Barao de Studart, 500, Aldeota" quem="Carlos"
+
+=== VEREDITO: o que sobrou ===
+pedidos em montagem: 1  (esperado para DUAS entregas: 2)
+A PRIMEIRA ENTREGA SUMIU. Sobrou só: SOC-0020
+   coleta="Rua Pereira Filgueiras, 200, Centro"  entrega="Rua Barao de Studart, 500, Aldeota"  quem="Carlos"
+
+
+=== E o caso pior: a segunda só diz o que MUDA ===
+
+### 1ª — entrega para a Aline
+   entrada: {"endereco_coleta":"Rua Equador, 67, Montese","endereco_entrega":"Av. Beira Mar, 1000, Meireles","responsavel_entrega":"Aline"}
+   resposta: pedido=21 ref=SOC-0021 falta=[]
+   em montagem no banco: 1
+     SOC-0021 (RASCUNHO): coleta="Rua Equador, 67, Montese" entrega="Av. Beira Mar, 1000, Meireles" quem="Aline"
+
+### 2ª — 'e outra para o Carlos, na Rua Barao de Studart 500 Aldeota' (mesma coleta, não repetida)
+   entrada: {"endereco_entrega":"Rua Barao de Studart, 500, Aldeota","responsavel_entrega":"Carlos"}
+   resposta: pedido=21 ref=SOC-0021 falta=[]
+   campos_trocados: ["endereco_entrega","responsavel_entrega"]
+   mensagem: "ATENÇÃO: este pedido já estava completo e você acabou de trocar 2 campos de uma vez. Se o cliente pediu OUTRA entrega, saiba que esta conversa monta UM PEDIDO POR VEZ e o anterior foi sobrescrito. Confirme com ele qual entrega vale agora, termine essa até o fim, e só então comece a próxima."
+   em montagem no banco: 1
+     SOC-0021 (RASCUNHO): coleta="Rua Equador, 67, Montese" entrega="Rua Barao de Studart, 500, Aldeota" quem="Carlos"
