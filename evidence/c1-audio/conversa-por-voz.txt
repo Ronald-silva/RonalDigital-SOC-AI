@@ -1,0 +1,55 @@
+### C1 · áudio — conversa real de WhatsApp, 31/10/2026 21:04–21:10 UTC
+### cliente +5585991993833 -> agente 558591575525 | transcrição: OpenRouter / openai/whisper-large-v3
+
+   hora   | direction | type  | transcr |                                                    conteudo                                                    
+----------+-----------+-------+---------+----------------------------------------------------------------------------------------------------------------
+ 21:04:50 | inbound   | text  | -       | Preciso de uma entrega
+ 21:05:13 | outbound  | text  | -       | Claro! Qual o endereço de retirada?
+ 21:05:26 | inbound   | audio | ready   |  A rua da retirada é rua Equador 145.
+ 21:05:48 | outbound  | text  | -       | Retirada na Rua Equador, 145. Agora me diz o endereço onde a entrega deve chegar 👇
+ 21:06:05 | inbound   | audio | ready   |  Rua Minas Gerais 240.
+ 21:06:33 | outbound  | text  | -       | Anotado: Rua Minas Gerais, 240. Quem recebe a entrega lá?
+ 21:06:44 | inbound   | audio | ready   |  Quem vai receber lá é a Michele.
+ 21:07:27 | outbound  | text  | -       | Anotado: Michele recebe lá. Qual o bairro da Rua Minas Gerais, 240?
+ 21:08:09 | inbound   | audio | ready   |  O bairro é pan-americano.
+ 21:08:39 | outbound  | text  | -       | Qual o bairro da Rua Equador, 145? 👇
+ 21:09:05 | inbound   | audio | ready   |  Montesi.
+ 21:09:47 | outbound  | text  | -       | Pedido SOC-0022 montado! ✅                                                                                   +
+          |           |       |         |                                                                                                               +
+          |           |       |         | Coleta: Rua Equador, 145, Montesi (Ronald)                                                                    +
+          |           |       |         | Entrega: Rua Minas Gerais, 240, Pan-americano (Michele)                                                       +
+          |           |       |         | Veículo: moto                                                                                                 +
+          |           |       |         |                                                                                                               +
+          |           |       |         | Confirma o envio?
+ 21:10:17 | inbound   | text  | -       | Sim
+ 21:10:44 | outbound  | text  | -       | Combinado! A Central vai criar sua entrega e te avisar com o código. Já estou passando por aqui pra equipe. 👍
+(14 rows)
+
+
+### ferramentas chamadas
+21:05:10  crm_entregas_rascunhar  {}
+21:05:42  crm_entregas_rascunhar  {"endereco_coleta": "Rua Equador, 145"}
+21:06:30  crm_entregas_rascunhar  {"endereco_entrega": "Rua Minas Gerais 240"}
+21:07:18  crm_entregas_rascunhar  {"responsavel_entrega": "Michele"}
+21:07:20  crm_entregas_rascunhar  {"endereco_coleta": "Rua Equador, 145", "endereco_entrega": "Rua Minas Gerais, 240"}
+21:08:35  crm_entregas_rascunhar  {"endereco_entrega": "Rua Minas Gerais, 240, Pan-americano"}
+21:09:40  crm_entregas_rascunhar  {"endereco_coleta": "Rua Equador, 145, Montesi"}
+21:09:42  crm_entregas_cotar  {}
+21:09:44  crm_entregas_pedir_confirmacao  {}
+21:10:41  crm_entregas_confirmar  {"mensagem_do_cliente": "Sim"}
+
+### chamadas à API da transportadora
+   hora   |     operation     | outcome | http_status 
+----------+-------------------+---------+-------------
+ 21:09:41 | consultar_valores |         |            
+ 21:09:42 | consultar_valores | ok      |         200
+(2 rows)
+
+solicitar (criação real) em toda a história: 0
+
+### o pedido no fim
+ seq |    state    | tem_entrega_cod |                                                  quote                                                  |                                                                                                              payload                                                                                                              
+-----+-------------+-----------------+---------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  22 | TRANSFERIDO |                 | {"km": 2.3154992951781, "veiculo": "M", "cotado_em": "2026-10-31T21:09:42.857Z", "valor_centavos": 100} | {"veiculo": "M", "descricao": "", "observacao": "", "endereco_coleta": "Rua Equador, 145, Montesi", "endereco_entrega": "Rua Minas Gerais, 240, Pan-americano", "responsavel_coleta": "Ronald", "responsavel_entrega": "Michele"}
+(1 row)
+
