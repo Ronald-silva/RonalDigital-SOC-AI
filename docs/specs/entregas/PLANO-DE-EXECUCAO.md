@@ -609,6 +609,36 @@ se decide isso no meio de outra medição.
 
 ---
 
+### ⭐ A retirada padrão — a meta da SPEC-01 §1, atingida (01/11)
+
+A conta da Jura está na modalidade **delivery**: a retirada é sempre o endereço
+cadastrado da loja. Cadastrada como `retirada_padrao`, a conversa caiu de **4
+mensagens do cliente para 2** e de **3 perguntas para 1** — medido em conversa
+real de WhatsApp, `evidence/retirada-padrao/`.
+
+**Zero código: uma chave no `limits` da conta.** Com vírgulas, nunca com
+travessão — `"Rua X, 55 - Bairro"` tem duas partes e deixaria a coleta em
+`falta`, e o cadastro não teria efeito nenhum.
+
+⚠️ **Duas coisas que só se souberam medindo, e que contrariam a leitura óbvia:**
+
+1. a API **exige** `endereco_coleta` — sem ele ou vazio, recusa com cinco
+   mensagens;
+2. e **usa o que enviamos**, não o cadastrado: trocar a coleta muda o km
+   (2,68 → 10,29). O "só preenche a entrega" do Sr. Raimundo descreve o
+   FORMULÁRIO do painel, não a API.
+
+Logo o endereço fixo mora do nosso lado por obrigação do contrato deles, e não
+por duplicação evitável: não há operação que leia o cadastro do cliente (são
+cinco — `solicitar`, `consultar`, `cancelar`, `recibo_entregue`,
+`consultar_valores`).
+
+**Aberto:** `responsavel_coleta` sai com o nome de QUEM MANDA a mensagem, e o
+nome do contato vence o padrão da conta em `montar` — cadastrar padrão não
+resolve. E não há tela para nada disto: foi SQL.
+
+---
+
 ## ETAPA D — Travada na Jura (não pegar antes da resposta)
 
 ### D1 · Destravar o preço e a criação em produção

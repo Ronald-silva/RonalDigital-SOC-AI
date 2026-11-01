@@ -117,7 +117,28 @@ dinheiro e motoboy.
 
 Se existir, resolve as duas perguntas acima de uma vez e permite testar tudo sem risco.
 
-### 4. Cada cliente de vocês tem endereço de retirada fixo?
+### ✅ 4. Cada cliente de vocês tem endereço de retirada fixo? — RESPONDIDA em 01/11/2026
+
+**Sim, na modalidade "delivery".** Sr. Raimundo, por áudio:
+
+> *"o módulo aí não é padrão, é **delivery** — ou seja, só sai do endereço que
+> está cadastrado no sistema. (…) no cadastro do cliente tem modalidade padrão,
+> que ele tem que colocar endereço da retirada e endereço da entrega. Quando é
+> modelo delivery, ele só preenche o endereço da entrega. E nesse cadastro aí
+> que eu te passei está o delivery."*
+
+**Aplicado:** `retirada_padrao` na conta, e a conversa caiu de 4 mensagens do
+cliente para 2 — a meta da SPEC-01 §1, atingida pela primeira vez numa conversa
+real. Medição em `evidence/retirada-padrao/`.
+
+⚠️ **E a leitura óbvia da resposta dele é FALSA pela API**, o que só se soube
+medindo: a API **exige** `endereco_coleta` (sem ele ou vazio, recusa com cinco
+mensagens) **e usa o que enviamos** — trocar a coleta muda o km (2,68 → 10,29).
+O que ele descreveu é como uma PESSOA preenche o painel. Então o endereço fixo
+tem de ser guardado do NOSSO lado, e isso não é duplicação evitável: a API não
+tem operação que leia o cadastro do cliente.
+
+### 4-bis (original, mantido para contexto) — Cada cliente de vocês tem endereço de retirada fixo?
 
 **Por que importa:** se tiver, eu cadastro como padrão da conta e a agente **para de
 perguntar** — economiza uma mensagem em todo pedido. A SPEC-01 mira em duas mensagens do

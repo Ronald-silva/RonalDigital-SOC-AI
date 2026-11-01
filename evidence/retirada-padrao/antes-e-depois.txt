@@ -1,0 +1,41 @@
+### A conversa ANTES da retirada padrão — 01/11/2026 13:33–13:36
+   hora   | direction |                                         msg                                          
+----------+-----------+--------------------------------------------------------------------------------------
+ 13:33:19 | inbound   | Solicitacao de uma corrida
+ 13:33:36 | outbound  | Boa, Ronald! Vou montar pra você. Qual o endereço de RETIRADA (onde o motoboy pega)?
+ 13:34:21 | inbound   | Dom carloro Távora, 981 casa 3, Itaoca.
+ 13:34:38 | outbound  | Certo! Agora me diz o endereço de ENTREGA (onde o motoboy deixa)?
+ 13:34:49 | inbound   | Silveira filho, 371,  jóquei clube
+ 13:35:11 | outbound  | Quem recebe na entrega em Silveira Filho, 371?
+ 13:35:17 | inbound   | Lúcia
+ 13:35:46 | outbound  | Fechado, Ronald! Resumo do pedido SOC-0024:                                         +
+          |           |                                                                                     +
+          |           | 🚚 Moto                                                                             +
+          |           | 📍 Retirada: Dom Carlos Távora, 981 casa 3, Itaoca (Ronald)                         +
+          |           | 📍 Entrega
+(8 rows)
+
+
+### A conversa DEPOIS — 01/11/2026 16:22–16:25
+   hora   | direction |                                                                 msg                                                                 
+----------+-----------+-------------------------------------------------------------------------------------------------------------------------------------
+ 16:22:53 | inbound   | Preciso de uma entrega na rua padre Valdevino, 1899, Aldeota.
+ 16:23:23 | outbound  | Anotado! Quem recebe essa entrega na Rua Padre Valdevino, 1899?
+ 16:23:37 | inbound   | Raimundo.
+ 16:23:59 | outbound  | Pedido SOC-0026 (moto):                                                                                                            +
+          |           |                                                                                                                                    +
+          |           | 📦 Retirada: Rua Raimundo Resende, 55, Dionísio Torres — com Ronald                                                                +
+          |           | 📍 Entrega: Rua Padre Valdevino, 1899, Aldeota — recebe Raimundo                                                                   +
+          |           |                                                                                                                                    +
+          |           | O v
+ 16:24:49 | inbound   | Sim
+ 16:25:11 | outbound  | Claro! Já estou chamando alguém da equipe para falar com você. No momento ninguém está disponível, mas seu pedido ficou registrado.
+(6 rows)
+
+
+### O payload montado, com a retirada vinda do padrão
+ seq |    state    |                                                                                                                     payload                                                                                                                      
+-----+-------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  26 | TRANSFERIDO | {"veiculo": "M", "descricao": "", "observacao": "", "endereco_coleta": "Rua Raimundo Resende, 55, Dionísio Torres", "endereco_entrega": "Rua Padre Valdevino, 1899, Aldeota", "responsavel_coleta": "Ronald", "responsavel_entrega": "Raimundo"}
+(1 row)
+
