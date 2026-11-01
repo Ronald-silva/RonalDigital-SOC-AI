@@ -1,0 +1,52 @@
+### O PRIMEIRO `solicitar` real da história da instalação — 01/11/2026, 13:17 UTC
+
+   hora   |   phase   | outcome | http_status |                                   response_redacted                                   
+----------+-----------+---------+-------------+---------------------------------------------------------------------------------------
+ 13:17:21 | requested |         |             | 
+ 13:17:21 | finished  | ok      |         200 | {"msg": ["data_entrega: campo nao informado!", "hora_entrega: campo nao informado!"]}
+(2 rows)
+
+### o pedido que resultou
+ seq | ref_code |  state  | tem_entrega_cod 
+-----+----------+---------+-----------------
+  23 | SOC-0023 | INCERTO | 
+(1 row)
+
+### a conversa inteira
+   hora   | direction |                                                                    body                                                                     
+----------+-----------+---------------------------------------------------------------------------------------------------------------------------------------------
+ 13:11:52 | inbound   | Preciso de uma corrida
+ 13:12:11 | outbound  | Opa! Bora. Qual o endereço de retirada da corrida?
+ 13:12:45 | inbound   | Dom carloro Távora, 981, casa 3 - Itaoca
+ 13:13:14 | outbound  | Anotado! Agora, qual o endereço de entrega?
+ 13:13:38 | inbound   | Silveira filho, 371 - jóquei clube
+ 13:14:01 | outbound  | Quem recebe no endereço de entrega? 👤
+ 13:14:06 | inbound   | Lúcia
+ 13:14:34 | outbound  | Beleza, Lúcia. Só pra confirmar: o endereço de entrega é Silveira Filho, 371, com número? Se tiver complemento ou bairro, me passa junto 😊
+ 13:15:12 | inbound   | Não tem complemento. Esse é o endereço correto.
+ 13:15:38 | outbound  | Perfeito, Ronald 👍 Vou seguir com o que você passou: entrega na Silveira Filho, 371 - Jóquei Clube, com a Lúcia recebendo.                +
+          |           |                                                                                                                                            +
+          |           | Só mais um detalhe pra fechar: esse endereço tem número? Se tiver só rua e bairro, me confirma que é assim mesmo que eu finalizo.
+ 13:16:09 | inbound   | Rua silveira filho e o número é 371
+ 13:16:47 | outbound  | Fechou, Ronald 👍 Pedido SOC-0023:                                                                                                         +
+          |           |                                                                                                                                            +
+          |           | • Retirada: Dom Carlos Távora, 981, casa 3 - Itaoca (Ronald)                                                                               +
+          |           | • Entrega: Rua Silveira Filho, 371 - Jóquei Clube (Lúcia)                                                                                  +
+          |           | • Veículo: moto                                                                                                                            +
+          |           |                                                                                                                                            +
+          |           | Confirma o pedido? Me responde com um SIM 😊
+ 13:17:06 | inbound   | Sim
+ 13:17:26 | outbound  | Claro! Já estou chamando alguém da equipe para falar com você. No momento ninguém está disponível, mas seu pedido ficou registrado.
+(14 rows)
+
+### as ferramentas
+13:12:13  crm_entregas_rascunhar  {}
+13:13:10  crm_entregas_rascunhar  {"endereco_coleta": "Dom Carlos Távora, 981, casa 3 - Itaoca"}
+13:13:58  crm_entregas_rascunhar  {"endereco_entrega": "Silveira filho, 371 - jóquei clube"}
+13:14:30  crm_entregas_rascunhar  {"responsavel_entrega": "Lúcia"}
+13:15:33  crm_entregas_rascunhar  {"endereco_entrega": "Silveira Filho, 371 - Jóquei Clube"}
+13:16:35  crm_entregas_rascunhar  {"endereco_entrega": "Rua Silveira Filho, 371 - Jóquei Clube", "responsavel_entrega": "Lúcia"}
+13:16:37  crm_entregas_rascunhar  {"endereco_entrega": "Rua Silveira Filho, 371 - Jóquei Clube, Fortaleza - CE"}
+13:16:41  crm_entregas_cotar  {}
+13:16:42  crm_entregas_pedir_confirmacao  {}
+13:17:21  crm_entregas_confirmar  {"mensagem_do_cliente": "Sim"}
