@@ -24,7 +24,9 @@ import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { resolverContaDoContato } from "@/lib/entregas/autorizacao";
 import { payloadHash, transicionar } from "@/lib/entregas/estados";
 import type { EstadoDeEntrega } from "@/lib/entregas/estados";
+import { momentoDaEntrega } from "@/lib/entregas/gateway/momento-da-entrega";
 import { estadoAposSolicitar, lerSolicitar } from "@/lib/entregas/gateway/respostas";
+import { fusoDaOrganizacao } from "@/lib/agent-engine/agent/fuso-da-org";
 import { chamar } from "@/lib/entregas/gateway/transporte";
 import { lerLimites, precoDivulgavel, tetoEmCentavos } from "@/lib/entregas/limites";
 import { reais, valorParaOCliente } from "@/lib/entregas/tools/dinheiro";
@@ -341,6 +343,15 @@ export const crmEntregasConfirmar: McpToolDefinition<typeof confirmarShape> = {
       mensagens: comATurno,
       agora: new Date(),
       exigeValorNoResumo: precoDivulgavel(lerLimites(conta.limits).limites),
+      // ⚠️ O resumo tem de mostrar OS ENDEREÇOS DO PEDIDO, e não os que o
+      // modelo achou que eram. Medido em 01/11/2026, com motoboy na rua: o
+      // pedido guardava "Dom carloro Távora", o resumo dizia "Dom Carlos
+      // Távora", o cliente confirmou, e a entrega saiu para o gravado. O código
+      // batia — e código não leva ninguém a endereço nenhum.
+      enderecos: {
+        coleta: String((pedido.payload as Record<string, unknown>).endereco_coleta ?? ""),
+        entrega: String((pedido.payload as Record<string, unknown>).endereco_entrega ?? ""),
+      },
     });
 
     if (!veredito.ok) {
@@ -351,6 +362,10 @@ export const crmEntregasConfirmar: McpToolDefinition<typeof confirmarShape> = {
         pedido_mudou: "o pedido mudou depois do resumo. Cote de novo e envie um resumo novo.",
         resumo_nao_saiu:
           "o resumo com o número do pedido e o valor não chegou ao cliente. Envie o resumo antes.",
+        endereco_nao_confere:
+          "o resumo que você enviou NÃO mostra os endereços que estão no pedido. Não corrija nem " +
+          "reescreva endereço no texto: copie exatamente o que veio em `payload` e mande o resumo " +
+          "de novo. O cliente só pode confirmar o que leu.",
         sem_resposta_do_cliente: "o cliente ainda não respondeu ao resumo. Espere a resposta dele.",
         nao_e_sim:
           "isto não é uma confirmação. Trate como correção ou dúvida e NÃO crie a entrega.",
@@ -431,6 +446,24 @@ export const crmEntregasConfirmar: McpToolDefinition<typeof confirmarShape> = {
 
     // ── I-3: UMA chamada. O transporte já recusa reenviar `solicitar` ─────
     const p = pedido.payload as Record<string, string>;
+
+    // ⚠️ `data_entrega` e `hora_entrega` SÃO OBRIGATÓRIOS, e a falta deles
+    // impedia TODA criação. Medido em 01/11/2026, no primeiro `solicitar` real
+    // desta instalação: `HTTP 200` com
+    // {"msg":["data_entrega: campo nao informado!","hora_entrega: campo nao informado!"]}
+    // e nenhuma entrega criada. A referência §3 já os marcava obrigatórios; o
+    // que era \[NC\] (pergunta 10) é O QUE escrever para entrega imediata, e a
+    // resposta está no cabeçalho de `momento-da-entrega.ts`: o instante de
+    // agora, que serve às duas leituras do campo.
+    //
+    // O fuso é o da ORGANIZAÇÃO. A VPS roda em UTC e a transportadora é de
+    // Fortaleza: mandar o relógio do servidor jogaria a entrega três horas à
+    // frente, e perto da meia-noite no dia errado.
+    const quando = momentoDaEntrega(
+      new Date(),
+      await fusoDaOrganizacao(db, ctx.organizationId),
+    );
+
     const resposta = await chamar(db, {
       organizationId: ctx.organizationId,
       accountId: conta.accountId,
@@ -447,6 +480,8 @@ export const crmEntregasConfirmar: McpToolDefinition<typeof confirmarShape> = {
         endereco_coleta: enderecoParaApi(String(p.endereco_coleta ?? "")),
         endereco_entrega: enderecoParaApi(String(p.endereco_entrega ?? "")),
         veiculo: VEICULO_DO_PILOTO,
+        data_entrega: quando.data_entrega,
+        hora_entrega: quando.hora_entrega,
       },
     });
 

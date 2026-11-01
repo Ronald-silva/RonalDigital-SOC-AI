@@ -27,6 +27,7 @@ export type MotivoDaRecusa =
   | "token_expirado"
   | "pedido_mudou"
   | "resumo_nao_saiu"
+  | "endereco_nao_confere"
   | "sem_resposta_do_cliente"
   | "nao_e_sim"
   | "sim_ambiguo";
@@ -75,6 +76,65 @@ export function resumoContemCodigoEValor(
     semPontuacao.includes(`${reais}${centavos}`);
 
   return temCodigo && temValor;
+}
+
+/**
+ * Os endereços do resumo são os do PEDIDO?
+ *
+ * ─── O caso que obrigou esta condição a existir (01/11/2026, com motoboy) ──
+ *
+ * O pedido guardava `"Dom carloro Távora, 981 casa 3, Itaoca"` — a digitação do
+ * cliente — e o resumo que ele leu dizia `"Dom Carlos Távora"`. A agente
+ * "corrigiu" o nome da rua **no texto da tela** e mandou o original à
+ * transportadora. O cliente confirmou um endereço que nunca foi enviado, e a
+ * entrega saiu.
+ *
+ * A condição 4 exigia só o CÓDIGO do pedido no resumo. Código igual, endereço
+ * diferente: passava. **E é justamente o endereço que decide para onde o
+ * motoboy vai** — o código não leva ninguém a lugar nenhum.
+ *
+ * ─── Por que comparar por TOKEN e não o texto inteiro ──────────────────────
+ *
+ * Exigir o texto literal reprovaria resumo CERTO: a agente escreve "Rua A, 100
+ * - Aldeota" onde o pedido tem "Rua A, 100, Aldeota", muda caixa, tira acento,
+ * põe emoji. Reprovar isso custaria a entrega de quem acertou.
+ *
+ * Então: normaliza (minúscula, sem acento, pontuação vira espaço) e exige que
+ * cada pedaço SIGNIFICATIVO do endereço gravado apareça no resumo.
+ *
+ *  - **número** — fronteira de palavra. Sem isso, o `3` de "casa 3" valeria
+ *    pelo `3` de "371", e trocar a casa passaria batido.
+ *  - **palavra de 4 letras ou mais** — como substring. "carloro" não está em
+ *    "carlos", e é esse o caso que esta condição existe para pegar.
+ *  - **palavra curta** (`rua`, `av`, `dom`) — ignorada. Exigi-la reprovaria
+ *    "Avenida" contra "Av.", que é o mesmo endereço escrito de outro jeito.
+ *
+ * Endereço vazio não exige nada: o pedido pode usar a retirada padrão da conta.
+ */
+function normalizar(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function resumoContemOsEnderecos(
+  texto: string,
+  enderecos: { readonly coleta: string; readonly entrega: string },
+): boolean {
+  const resumo = normalizar(texto);
+  const cabe = (endereco: string): boolean =>
+    normalizar(endereco)
+      .split(" ")
+      .filter((t) => t !== "")
+      .every((token) => {
+        if (/^\d+$/.test(token)) return new RegExp(`(^| )${token}( |$)`).test(resumo);
+        if (token.length >= 4) return resumo.includes(token);
+        return true;
+      });
+  return cabe(enderecos.coleta) && cabe(enderecos.entrega);
 }
 
 export interface MensagemDaConversa {
@@ -130,6 +190,11 @@ export interface EntradaDoVeredito {
    * pedido, que o resumo carrega.
    */
   readonly exigeValorNoResumo: boolean;
+  /**
+   * Os endereços GRAVADOS no pedido. O resumo tem de mostrá-los — ver
+   * `resumoContemOsEnderecos` e o caso de 01/11/2026 no cabeçalho dela.
+   */
+  readonly enderecos: { readonly coleta: string; readonly entrega: string };
 }
 
 /**
@@ -168,6 +233,14 @@ export function conferirConfirmacao(entrada: EntradaDoVeredito): VereditoDaConfi
         : resumoContemCodigo(m.body, entrada.seq)),
   );
   if (indiceDoResumo === -1) return { ok: false, motivo: "resumo_nao_saiu" };
+
+  // 4b. E o resumo mostrou OS ENDEREÇOS DO PEDIDO. O código prova que o cliente
+  //     viu ALGUMA coisa sobre este pedido; o endereço é o que prova que ele viu
+  //     PARA ONDE a entrega vai. Medido em 01/11/2026: resumo com o código certo
+  //     e a rua trocada, confirmado pelo cliente, entrega criada para a outra.
+  if (!resumoContemOsEnderecos(mensagens[indiceDoResumo]!.body, entrada.enderecos)) {
+    return { ok: false, motivo: "endereco_nao_confere" };
+  }
 
   // 5. E veio resposta DEPOIS dele. Só a ÚLTIMA conta: quem corrige e depois
   //    diz "sim" está confirmando a correção, não o resumo antigo.

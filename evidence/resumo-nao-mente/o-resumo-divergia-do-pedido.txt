@@ -1,0 +1,29 @@
+### O caso que obrigou a condição 4b — 01/11/2026, com motoboy na rua
+
+## O que foi GRAVADO no pedido (e enviado à transportadora):
+{
+    "veiculo": "M",
+    "descricao": "Solicitacao de uma corrida",
+    "observacao": "",
+    "endereco_coleta": "Dom carloro Távora, 981 casa 3, Itaoca",
+    "endereco_entrega": "Silveira filho, 371, jóquei clube",
+    "responsavel_coleta": "Ronald",
+    "responsavel_entrega": "Lúcia"
+}
+
+## O que o RESUMO mostrou ao cliente:
+Fechado, Ronald! Resumo do pedido SOC-0024:
+
+🚚 Moto
+📍 Retirada: Dom Carlos Távora, 981 casa 3, Itaoca (Ronald)
+📍 Entrega: Silveira Filho, 371, Jóquei Clube (Lúcia)
+
+Confirma que está tudo certo com um SIM? 👍
+
+## O cliente confirmou, e a entrega foi criada:
+ seq | ref_code | state  | tem_entrega_cod 
+-----+----------+--------+-----------------
+  24 | SOC-0024 | CRIADO | 1255098
+(1 row)
+
+## E o nome CERTO da rua, segundo o dono: Dom CARLOTO Távora

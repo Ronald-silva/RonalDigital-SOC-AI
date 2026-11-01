@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   conferirConfirmacao,
   resumoContemCodigoEValor,
+  resumoContemOsEnderecos,
   type EntradaDoVeredito,
   type MensagemDaConversa,
 } from "./confirmacao-amarrada";
@@ -41,6 +42,7 @@ function entrada(ajuste: Partial<EntradaDoVeredito> = {}): EntradaDoVeredito {
     },
     seq: 7,
     valorCentavos: 1250,
+    enderecos: { coleta: "Rua A, 100, Aldeota", entrega: "Rua B, 200, Meireles" },
     mensagens: [RESUMO, SIM],
     agora: AGORA,
     // O padrão dos casos antigos: conta que DIVULGA preço, para seguirem
@@ -163,7 +165,16 @@ describe("⭐ preço retido: o resumo prova pelo CÓDIGO (ADR-0007)", () => {
   it("sem valor no resumo, a confirmação passa quando a conta não divulga preço", () => {
     // Medido em 23/10: exigir no resumo um número que a agente está proibida de
     // dizer tornaria I-1 inalcançável — nenhuma entrega sairia nunca.
-    const semValor = { ...RESUMO, body: "Pedido 7 · moto. Responda SIM para confirmar." };
+    // ⚠️ O corpo ganhou os ENDEREÇOS em 01/11/2026, quando a condição 4b passou
+    // a exigi-los. O que este caso mede continua sendo a ausência do VALOR —
+    // resumo real sempre mostra para onde a entrega vai, e era a falta dessa
+    // exigência que deixou um motoboy sair para a rua errada.
+    const semValor = {
+      ...RESUMO,
+      body:
+        "Pedido 7 · moto\nRetirada: Rua A, 100, Aldeota\nEntrega: Rua B, 200, Meireles\n" +
+        "Responda SIM para confirmar.",
+    };
 
     expect(
       conferirConfirmacao(entrada({ mensagens: [semValor, SIM], exigeValorNoResumo: false })),
@@ -202,5 +213,103 @@ describe("o resumo carrega código e valor (I-1, condição 4)", () => {
   it("valor de centavos redondos sai com as duas casas", () => {
     expect(resumoContemCodigoEValor("Pedido 7 · Valor: R$ 10,00", 7, 1000)).toBe(true);
     expect(resumoContemCodigoEValor("Pedido 7 · Valor: R$ 10", 7, 1000)).toBe(false);
+  });
+});
+
+describe("⭐ 6. o resumo não pode MENTIR sobre o endereço (medido em 01/11/2026)", () => {
+  // O caso real, com motoboy na rua: o pedido guardava
+  // "Dom carloro Távora, 981 casa 3, Itaoca" (a digitação do cliente) e o
+  // resumo que ele leu dizia "Dom Carlos Távora". Ele confirmou um endereço
+  // que nunca foi enviado, e a entrega saiu para o que estava gravado.
+  //
+  // A condição 4 só exigia o CÓDIGO do pedido no resumo. Código igual, endereço
+  // diferente: passava.
+  const COM = (resumo: string, coleta: string, entrega: string) =>
+    conferirConfirmacao(
+      entrada({
+        enderecos: { coleta, entrega },
+        mensagens: [{ ...RESUMO, body: resumo }, SIM],
+        exigeValorNoResumo: false,
+      }),
+    );
+
+  it("⭐ nome de rua trocado no resumo RECUSA", () => {
+    expect(
+      COM(
+        "Pedido 7\nRetirada: Dom Carlos Távora, 981 casa 3, Itaoca\nEntrega: Rua B, 200, Meireles",
+        "Dom carloro Távora, 981 casa 3, Itaoca",
+        "Rua B, 200, Meireles",
+      ),
+    ).toEqual({ ok: false, motivo: "endereco_nao_confere" });
+  });
+
+  it("⭐ número da casa trocado RECUSA — 'casa 3' não vale por 'casa 5'", () => {
+    expect(
+      COM(
+        "Pedido 7\nRetirada: Rua A, 100, casa 5\nEntrega: Rua B, 200, Meireles",
+        "Rua A, 100, casa 3",
+        "Rua B, 200, Meireles",
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("⭐ resumo que OMITE o bairro recusa — o cliente não viu para onde vai", () => {
+    expect(
+      COM(
+        "Pedido 7\nRetirada: Rua A, 100\nEntrega: Rua B, 200, Meireles",
+        "Rua A, 100, Aldeota",
+        "Rua B, 200, Meireles",
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("maiúscula, acento e pontuação diferentes PASSAM — é o mesmo endereço", () => {
+    expect(
+      COM(
+        "Pedido 7\nRetirada: RUA A - 100 - ALDEOTA\nEntrega: rua b, 200 - meireles",
+        "Rua A, 100, Aldeota",
+        "Rua B, 200, Meireles",
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("o resumo pode dizer MAIS que o endereço — só não pode dizer outro", () => {
+    expect(
+      COM(
+        "Pedido 7 🛵\n📍 Retirada: Rua A, 100, Aldeota (Ana)\n📍 Entrega: Rua B, 200, Meireles (João)\nConfirma?",
+        "Rua A, 100, Aldeota",
+        "Rua B, 200, Meireles",
+      ),
+    ).toEqual({ ok: true });
+  });
+});
+
+describe("resumoContemOsEnderecos — a regra sozinha", () => {
+  const E = { coleta: "Dom Carloto Távora, 981, Itaoca", entrega: "Silveira Filho, 371, Jóquei Clube" };
+
+  it("⭐ uma letra trocada no nome da rua reprova", () => {
+    expect(
+      resumoContemOsEnderecos("Dom Carloro Tavora, 981, Itaoca / Silveira Filho, 371, Joquei Clube", E),
+    ).toBe(false);
+  });
+
+  it("abreviação comum não reprova — 'Av.' contra 'Avenida'", () => {
+    // Token curto não é exigido com fronteira de palavra: reprovar aqui faria a
+    // confirmação falhar em endereço que está CERTO, e isso custa a entrega.
+    expect(
+      resumoContemOsEnderecos("Avenida Beira Mar, 1000, Meireles", {
+        coleta: "Av. Beira Mar, 1000, Meireles",
+        entrega: "Av. Beira Mar, 1000, Meireles",
+      }),
+    ).toBe(true);
+  });
+
+  it("⭐ número que só aparece DENTRO de outro número não conta", () => {
+    // "3" está em "371", mas o cliente não leu "casa 3" em lugar nenhum.
+    expect(resumoContemOsEnderecos("Rua X, 371, Centro", { coleta: "Rua X, 371, casa 3", entrega: "Rua X, 371, Centro" })).toBe(false);
+  });
+
+  it("endereço vazio não é exigido — pedido sem coleta própria usa o padrão da conta", () => {
+    expect(resumoContemOsEnderecos("Rua B, 200, Meireles", { coleta: "", entrega: "Rua B, 200, Meireles" })).toBe(true);
   });
 });

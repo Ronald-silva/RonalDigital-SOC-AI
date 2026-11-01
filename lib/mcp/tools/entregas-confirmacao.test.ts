@@ -54,7 +54,13 @@ const DAQUI_A_5_MIN = () => new Date(Date.now() + 5 * 60_000).toISOString();
 
 const RESUMO_ENVIADO = {
   direction: "outbound",
-  body: "Pedido 7 · moto. Valor: R$ 12,50 (cotado agora). Responda SIM.",
+  // ⚠️ Os ENDEREÇOS entraram aqui em 01/11/2026, quando a condição 4b de I-1
+  // passou a exigi-los. O fixture antigo era irreal: resumo de verdade sempre
+  // diz para onde a entrega vai — e foi a falta dessa exigência que deixou um
+  // motoboy sair para a rua errada, com o código do pedido certo no texto.
+  body:
+    "Pedido 7 · moto\nRetirada: RUA A, 100, ALDEOTA\nEntrega: RUA B, 200, MEIRELES\n" +
+    "Valor: R$ 12,50 (cotado agora). Responda SIM.",
   em: new Date(Date.now() - 60_000).toISOString(),
 };
 
@@ -65,6 +71,7 @@ interface Cenario {
   hash?: string;
   mensagens?: Array<Record<string, unknown>>;
   transicaoVence?: boolean;
+  fuso?: string;
 }
 
 function cenario(c: Cenario = {}) {
@@ -72,6 +79,9 @@ function cenario(c: Cenario = {}) {
   linhasPorConsulta = (texto, valores) => {
     if (texto.includes("delivery_account_contacts")) {
       return [{ account_id: CONTA, label: "Farmácia", base_url: "https://x.test", mode: c.mode ?? "real", limits: {} }];
+    }
+    if (texto.includes("timezone from organizations")) {
+      return [{ timezone: c.fuso ?? "America/Fortaleza" }];
     }
     if (texto.includes("from public.conversations")) return [{ id: "conv-1" }];
     if (texto.includes("state in") && texto.includes("limit 1")) {
@@ -154,6 +164,69 @@ describe("⭐ T-47: cada condição de I-1 recusa a criação", () => {
 
     expect(r.criada).toBe(false);
     expect(chamarFake).not.toHaveBeenCalled();
+  });
+});
+
+describe("⭐ o `solicitar` leva data e hora da entrega — sem elas a API recusa", () => {
+  // Medido em 01/11/2026, no PRIMEIRO `solicitar` real desta instalação: a API
+  // devolveu `HTTP 200` com
+  // {"msg":["data_entrega: campo nao informado!","hora_entrega: campo nao informado!"]}
+  // e a entrega NÃO foi criada. Nenhuma sairia jamais sem os dois campos.
+  const dadosDoSolicitar = () => {
+    // `chamar(db, opcoes)` — as opções são o SEGUNDO argumento.
+    const c = chamarFake.mock.calls.find(
+      (x) => (x[1] as { operacao?: string } | undefined)?.operacao === "solicitar",
+    );
+    expect(c, "nenhum `solicitar` foi chamado").toBeTruthy();
+    return (c![1] as { dados: Record<string, string> }).dados;
+  };
+
+  it("⭐ os dois campos vão no corpo, no formato que a referência §3 declara", async () => {
+    cenario({ mode: "real" });
+    chamarFake.mockResolvedValue(RESPOSTA_BOA);
+    await crmEntregasConfirmar.handler({ mensagem_do_cliente: "sim" } as never, ctx());
+    const dados = dadosDoSolicitar();
+    expect(dados.data_entrega, "ausente era o defeito de 01/11").toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(dados.hora_entrega, "ausente era o defeito de 01/11").toMatch(/^\d{2}:\d{2}:\d{2}$/);
+  });
+
+  it("⭐ a data é a do FUSO DA ORGANIZAÇÃO, não a do relógio do servidor", async () => {
+    // O erro que este caso existe para pegar: a VPS roda em UTC e a
+    // transportadora é de Fortaleza (UTC-3). Às 02:30 UTC já é dia 1º no
+    // servidor e ainda é dia 31 em Fortaleza — mandar o relógio do servidor
+    // jogaria a entrega para o dia seguinte.
+    //
+    // ⚠️ Este caso nasceu de uma sabotagem que deu ZERO vermelhos: trocar o
+    // fuso da organização por "UTC" no handler não quebrava nada, porque os
+    // outros casos só conferiam o FORMATO. Formato não é valor.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-01T02:30:00Z"));
+    try {
+      cenario({ mode: "real", fuso: "America/Fortaleza" });
+      chamarFake.mockResolvedValue(RESPOSTA_BOA);
+      await crmEntregasConfirmar.handler({ mensagem_do_cliente: "sim" } as never, ctx());
+      const dados = dadosDoSolicitar();
+      expect(dados.data_entrega).toBe("2026-10-31");
+      expect(dados.hora_entrega).toBe("23:32:00");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fuso ilegível no banco não impede a criação", async () => {
+    // Prova de ponta: `organizations.timezone` não é validado por escritor
+    // nenhum. Quem degrada aqui é `fusoDaOrganizacao`, ANTES de
+    // `momentoDaEntrega` — a rede de dentro tem cerca própria no unitário de
+    // `momento-da-entrega.test.ts` (medido: sabotar só a de dentro deixa este
+    // caso verde, então ele não a guarda).
+    cenario({ mode: "real", fuso: "Não/Existe" });
+    chamarFake.mockResolvedValue(RESPOSTA_BOA);
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+    expect(r.criada).toBe(true);
+    expect(dadosDoSolicitar().data_entrega).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
 
