@@ -8,6 +8,43 @@
 
 ---
 
+> ## ⭐ EMENDA DE 01/11/2026 — a premissa deste ADR estava ERRADA, e a medição é definitiva
+>
+> **Não há divergência entre cotar e cobrar.** A conta cedida tem **tabela de
+> R$ 1,00 fixo**, e a cotação é fiel a ela. O R$ 9,99 da tabela abaixo é de
+> **outro cliente** da transportadora.
+>
+> Medido chamando `consultar` nas DUAS entregas, lado a lado, na mesma conta:
+>
+> | | nossa (`1255098`) | a do painel (`1253243`) |
+> | --- | --- | --- |
+> | `cliente` | **22** | **23** |
+> | `origem` | JURA EXPRESS (CONTA DE TESTE) | RAY STORE |
+> | `km` | 2,681 | 3,800 |
+> | `valor` | **1.000** | **9.990** |
+>
+> **O `cliente` é diferente.** A comparação que fundou este ADR punha lado a lado
+> o preço de dois clientes distintos — exatamente o tipo de erro que a ressalva
+> de 24/10 já suspeitava ("as duas linhas NÃO são da mesma rota"), e que só se
+> fechou quando houve uma entrega NOSSA criada para comparar.
+>
+> **O que isto muda:** a razão para a agente não dizer preço deixa de ser
+> "a cotação mente". Ela passa a ser **"a conta está numa tabela de teste"** —
+> que é decisão comercial da Jura, não defeito do módulo. Posta a conta numa
+> tabela real, a cotação é o preço, e `preco_divulgavel` pode virar.
+>
+> **O que isto NÃO muda:** `preco_divulgavel` segue `false`. Virar é decisão do
+> dono do produto, por ADR novo, depois de a Jura confirmar a tabela comercial —
+> e não por esta emenda.
+>
+> Medição em [`evidence/d1-primeira-criacao-real/`](../../evidence/d1-primeira-criacao-real/).
+>
+> ⚠️ Segue valendo que `consultar_valores` devolve o MESMO valor para endereço
+> inexistente (`km: 0`), e a recusa por km zero continua necessária: numa tabela
+> fixa, preço igual não distingue rota válida de rota que não existe.
+
+---
+
 ## O que as specs diziam
 
 A SPEC-01 é construída em volta do valor: o resumo M1 mostra o preço, o SIM é
