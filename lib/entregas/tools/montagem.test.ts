@@ -14,6 +14,7 @@ import {
   camposTrocados,
   mesclarPedido,
   montar,
+  partesDoEndereco,
 } from "./montagem";
 
 const SEM_LIMITES = lerLimites({}).limites;
@@ -247,5 +248,90 @@ describe("⭐ trocar campo JÁ PREENCHIDO é visível — o cliente pode ter ped
 
   it("branco não apaga, então também não é troca", () => {
     expect(camposTrocados(GRAVADO, { responsavel_entrega: "" })).toEqual([]);
+  });
+});
+
+describe("⭐ o endereço é LIDO, não contado por vírgulas (medido em 01/11/2026)", () => {
+  // Três de sete endereços reais falhavam, e dois passavam com os campos
+  // trocados. A causa era contar vírgulas em vez de entender o texto: quem
+  // escreve "Rua X, 371 - Bairro" — que é como se escreve endereço no Brasil —
+  // via a agente perguntar o bairro que ele já tinha dado. Aconteceu em
+  // conversa real, e o cliente respondeu "esse é o endereço correto".
+  const parse = (t: string) => partesDoEndereco(t);
+
+  it("⭐ vírgula, travessão e nada separando dão o MESMO resultado", () => {
+    const esperado = { rua: "Silveira Filho", numero: "371", bairro: "Jóquei Clube" };
+    expect(parse("Silveira Filho, 371, Jóquei Clube")).toMatchObject(esperado);
+    expect(parse("Silveira Filho, 371 - Jóquei Clube")).toMatchObject(esperado);
+    expect(parse("Silveira Filho 371 Jóquei Clube")).toMatchObject(esperado);
+  });
+
+  it("⭐ complemento não rouba o lugar do bairro", () => {
+    // O caso real: "981, casa 3 - Itaoca" punha "CASA 3 - ITAOCA" no bairro.
+    for (const t of [
+      "Dom Carloto Távora, 981 casa 3, Itaoca",
+      "Dom Carloto Távora, 981, casa 3 - Itaoca",
+      "Dom Carloto Távora 981 casa 3 - Itaoca",
+    ]) {
+      expect(parse(t), t).toMatchObject({
+        rua: "Dom Carloto Távora",
+        numero: "981",
+        complemento: "casa 3",
+        bairro: "Itaoca",
+      });
+    }
+  });
+
+  it("cidade e estado continuam sendo respeitados quando vêm escritos", () => {
+    expect(parse("Rua X, 10, Centro, Caucaia")).toMatchObject({
+      bairro: "Centro",
+      cidade: "Caucaia",
+    });
+    expect(parse("Rua X, 10, Centro, Maracanaú, Ceará")).toMatchObject({
+      bairro: "Centro",
+      cidade: "Maracanaú",
+      estado: "Ceará",
+    });
+  });
+
+  it("sem número ou sem bairro não dá endereço — é o que vira pergunta", () => {
+    expect(parse("Rua B, 200")).toBeNull(); // sem bairro
+    expect(parse("Rua B, Meireles, Fortaleza")).toBeNull(); // sem número
+    expect(parse("Meireles")).toBeNull();
+    expect(parse("")).toBeNull();
+  });
+});
+
+describe("⭐ e os endereços reais que FALHAVAM passam a servir", () => {
+  it("os três que a medição de 01/11 reprovou", () => {
+    for (const t of [
+      "Silveira filho, 371 - jóquei clube",
+      "Av. Beira Mar 1000 Meireles",
+      "Rua Raimundo Resende, 55 - Dionísio Torres",
+    ]) {
+      expect(enderecoServeParaCotar(t), t).toBe(true);
+    }
+  });
+
+  it("⭐ e o que vai para a API fica com os campos no lugar certo", () => {
+    expect(enderecoParaApi("Silveira filho, 371 - jóquei clube")).toBe(
+      "SILVEIRA FILHO,371,JOQUEI CLUBE,FORTALEZA,CEARA",
+    );
+    expect(enderecoParaApi("Rua Raimundo Resende, 55 - Dionísio Torres")).toBe(
+      "RUA RAIMUNDO RESENDE,55,DIONISIO TORRES,FORTALEZA,CEARA",
+    );
+    // O complemento viaja junto do número, que é onde ele já ia quando o
+    // endereço vinha com vírgulas — e a transportadora geocodificou certo.
+    expect(enderecoParaApi("Dom Carloto Távora, 981, casa 3 - Itaoca")).toBe(
+      "DOM CARLOTO TAVORA,981 CASA 3,ITAOCA,FORTALEZA,CEARA",
+    );
+  });
+
+  it("os que JÁ funcionavam continuam iguais — sem regressão", () => {
+    expect(enderecoParaApi("Rua B, 200, Meireles")).toBe("RUA B,200,MEIRELES,FORTALEZA,CEARA");
+    expect(enderecoParaApi("Rua X, 10, Centro, Caucaia")).toBe("RUA X,10,CENTRO,CAUCAIA,CEARA");
+    expect(enderecoParaApi("Dom Carloto Távora, 981 casa 3, Itaoca")).toBe(
+      "DOM CARLOTO TAVORA,981 CASA 3,ITAOCA,FORTALEZA,CEARA",
+    );
   });
 });

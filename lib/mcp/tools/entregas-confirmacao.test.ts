@@ -292,6 +292,53 @@ describe("⭐ T-50: conta em observação não toca a API (P-08)", () => {
     expect(r.ficha).toMatchObject({ pedido: 7, ref_code: "SOC-0007", valor_cotado: "R$ 12,50" });
     expect(chamarFake, "conta em observação NUNCA chama a API").not.toHaveBeenCalled();
   });
+
+  it("⭐ NÃO manda transferir a conversa — a Central já recebeu pela tela", async () => {
+    // Medido em 01/11/2026, em conversa real: a mensagem mandava "diga ao
+    // cliente E transfira". O modelo fez só a segunda parte, e como ele não
+    // falou nada no turno, o NÚCLEO mandou o aviso determinístico dele — com o
+    // motivo `pediu_humano`, que é falso: o cliente confirmou uma entrega, não
+    // pediu atendente. O cliente leu "Claro! Já estou chamando alguém da
+    // equipe. No momento ninguém está disponível".
+    //
+    // A transferência da conversa era redundante: o pedido já entra na fila da
+    // Central pela tela `/app/entregas` quando vai a TRANSFERIDO. E ela custava
+    // caro — `force_human` deixa a agente MUDA naquela conversa até alguém
+    // clicar em "Devolver ao automático".
+    cenario({ mode: "observacao" });
+    const r = (await crmEntregasConfirmar.handler(
+      { mensagem_do_cliente: "sim" } as never,
+      ctx(),
+    )) as Record<string, unknown>;
+
+    const msg = String(r.mensagem);
+    // ⚠️ Procurar a PALAVRA não serve, e isso custou duas tentativas: a
+    // mensagem nova diz "NÃO transfira" e explica "transferir só deixaria você
+    // mudo". Uma sonda que recusasse a palavra reprovaria o próprio conserto.
+    // O que se mede é a ORDEM IMPERATIVA — que é o que a mensagem antiga dava
+    // ("…e transfira com a ficha") e o que o modelo obedeceu.
+    expect(msg, "a proibição tem de ser explícita").toMatch(/NÃO transfira/);
+    expect(msg, "ordem de transferir é o que produzia a frase errada").not.toMatch(
+      /(^|[^Ã]\s)e transfira|transfira com/i,
+    );
+    expect(msg, "o modelo tem de FALAR, e com o número do pedido").toMatch(/\b7\b/);
+    // A doutrina de B2: a Central é citada onde existe mesmo alguém com o
+    // pedido na mão, mas ninguém promete retorno.
+    expect(msg).toMatch(/central/i);
+    expect(msg, "prometer aviso é o defeito que a B2 consertou").toMatch(/não promet|nao promet/i);
+  });
+
+  it("o pedido continua indo para a fila da Central (TRANSFERIDO)", async () => {
+    // A cerca do outro lado: tirar a transferência da CONVERSA não pode tirar o
+    // pedido da fila — é lá que a Central o encontra.
+    consultas.length = 0;
+    cenario({ mode: "observacao" });
+    await crmEntregasConfirmar.handler({ mensagem_do_cliente: "sim" } as never, ctx());
+    const estados = consultas
+      .filter((c) => c.texto.includes("set state ="))
+      .map((c) => String(c.valores[0]));
+    expect(estados).toContain("TRANSFERIDO");
+  });
 });
 
 describe("⭐ I-3: resposta que não se entende vira INCERTO, nunca segunda chamada", () => {

@@ -1,0 +1,68 @@
+### Os sete endereços reais, DEPOIS do leitor (01/11/2026)
+
+A API quer: RUA,NUMERO,BAIRRO,CIDADE,ESTADO
+
+passa  "Silveira Filho, 371, Jóquei Clube"
+   -> SILVEIRA FILHO,371,JOQUEI CLUBE,FORTALEZA,CEARA
+   -> numero="371"  bairro="JOQUEI CLUBE"  
+
+passa  "Silveira filho, 371 - jóquei clube"
+   -> SILVEIRA FILHO,371,JOQUEI CLUBE,FORTALEZA,CEARA
+   -> numero="371"  bairro="JOQUEI CLUBE"  
+
+passa  "Dom Carloto Távora, 981 casa 3, Itaoca"
+   -> DOM CARLOTO TAVORA,981 CASA 3,ITAOCA,FORTALEZA,CEARA
+   -> numero="981 CASA 3"  bairro="ITAOCA"  
+
+passa  "Dom Carloto Távora, 981, casa 3 - Itaoca"
+   -> DOM CARLOTO TAVORA,981 CASA 3,ITAOCA,FORTALEZA,CEARA
+   -> numero="981 CASA 3"  bairro="ITAOCA"  
+
+passa  "Rua Padre Valdevino, 1899, Aldeota"
+   -> RUA PADRE VALDEVINO,1899,ALDEOTA,FORTALEZA,CEARA
+   -> numero="1899"  bairro="ALDEOTA"  
+
+passa  "Av. Beira Mar 1000 Meireles"
+   -> AV. BEIRA MAR,1000,MEIRELES,FORTALEZA,CEARA
+   -> numero="1000"  bairro="MEIRELES"  
+
+passa  "Rua Raimundo Resende, 55 - Dionísio Torres"
+   -> RUA RAIMUNDO RESENDE,55,DIONISIO TORRES,FORTALEZA,CEARA
+   -> numero="55"  bairro="DIONISIO TORRES"  
+
+
+### As duas conversas que provaram, pela ponta
+   hora   | direction |                                      msg                                      
+----------+-----------+-------------------------------------------------------------------------------
+ 16:50:31 | inbound   | Preciso de um pedido para a rua Silva Paulet 1345
+ 16:50:51 | outbound  | Qual o bairro da Rua Silva Paulet, 1345? E quem recebe a entrega lá?
+ 16:50:56 | inbound   | Meireles
+ 16:51:23 | outbound  | Quem recebe a entrega na Rua Silva Paulet, 1345?
+ 16:51:38 | inbound   | Jonas
+ 16:51:59 | outbound  | Fechado! Pedido SOC-0027:                                                    +
+          |           | • Retirada: Rua Raimundo Resende, 55, Dionísio Torres (com Ronald)           +
+          |           | • Entrega: Rua Silva Paulet, 1345, Meireles (recebe Jonas
+ 16:52:23 | inbound   | Sim
+ 16:52:41 | outbound  | Pedido SOC-0027 registrado! ✅ A Central vai criá-lo no sistema agora.
+ 17:04:51 | inbound   | Preciso de uma entrega na RUA JOSE VILAR 2002  ALDEOTA para a Lúcia
+ 17:05:19 | outbound  | Pedido SOC-0028:                                                             +
+          |           | • Retirada: Rua Raimundo Resende, 55, Dionísio Torres (com Ronald)           +
+          |           | • Entrega: Rua José Vilar, 2002, Aldeota (recebe Lúcia)                      +
+          |           | • Moto                                                                       +
+          |           |                                                                              +
+          |           | Co
+ 17:05:59 | inbound   | SIM
+ 17:06:15 | outbound  | Fechado! Pedido SOC-0028 confirmado ✅                                       +
+          |           |                                                                              +
+          |           | Código da entrega: 1255146                                                   +
+          |           |                                                                              +
+          |           | Você pode acompanhar o andamento por aqui mesmo, me chamando com esse número.
+(12 rows)
+
+### Os pedidos resultantes
+ seq | ref_code |    state    | tem_entrega_cod |                  coleta                   |             entrega              
+-----+----------+-------------+-----------------+-------------------------------------------+----------------------------------
+  27 | SOC-0027 | TRANSFERIDO |                 | Rua Raimundo Resende, 55, Dionísio Torres | Rua Silva Paulet, 1345, Meireles
+  28 | SOC-0028 | CRIADO      | 1255146         | Rua Raimundo Resende, 55, Dionísio Torres | Rua José Vilar, 2002, Aldeota
+(2 rows)
+

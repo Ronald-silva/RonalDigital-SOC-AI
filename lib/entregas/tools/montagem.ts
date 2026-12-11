@@ -154,6 +154,115 @@ export interface Montagem {
 }
 
 /**
+ * Palavras que denunciam COMPLEMENTO, não bairro.
+ *
+ * Sem esta lista, `"981, casa 3 - Itaoca"` e `"10, Centro, Caucaia"` são
+ * indistinguíveis: os dois têm duas partes depois do número. A primeira tem
+ * complemento e bairro; a segunda, bairro e cidade. Decidir pela POSIÇÃO
+ * sozinha erra um dos dois, e errar põe "CASA 3" no campo do bairro.
+ */
+const PISTAS_DE_COMPLEMENTO = [
+  "casa", "apto", "apartamento", "ap", "bloco", "bl", "quadra", "qd", "lote",
+  "lt", "sala", "loja", "fundos", "andar", "conjunto", "cj", "galpao", "galpão",
+  "box", "sobrado", "anexo", "ap.", "apt",
+];
+
+function ehComplemento(parte: string): boolean {
+  const p = parte.toLowerCase().trim();
+  if (p === "") return false;
+  if (PISTAS_DE_COMPLEMENTO.some((h) => new RegExp(`(^| )${h}( |$|\\.|\\d)`).test(p))) return true;
+  // Pedaço com dígito depois do número já é complemento: bairro de Fortaleza
+  // não tem número no nome.
+  return /\d/.test(p);
+}
+
+export interface PartesDoEndereco {
+  readonly rua: string;
+  readonly numero: string;
+  readonly complemento: string;
+  readonly bairro: string;
+  readonly cidade: string;
+  readonly estado: string;
+}
+
+/**
+ * LÊ o endereço, em vez de contar vírgulas.
+ *
+ * ─── Por que isto substituiu a contagem (medido em 01/11/2026) ─────────────
+ *
+ * A versão anterior exigia três pedaços separados por VÍRGULA. Medido em sete
+ * endereços reais desta operação: **três falhavam e dois passavam com os
+ * campos trocados.**
+ *
+ *     "Silveira Filho, 371 - Jóquei Clube"      -> falhava (bairro por travessão)
+ *     "Av. Beira Mar 1000 Meireles"             -> falhava (sem vírgula nenhuma)
+ *     "Rua Raimundo Resende, 55 - Dionísio…"    -> falhava
+ *     "Dom Carloto Távora, 981, casa 3 - Itaoca" -> bairro virava "CASA 3 - ITAOCA"
+ *
+ * O primeiro aconteceu numa conversa real: o cliente deu o bairro com
+ * travessão, a agente perguntou o bairro de novo, ele respondeu "esse é o
+ * endereço correto", e ela chegou a perguntar se o endereço "tem número" — um
+ * endereço que tinha 371. Ela não sabia O QUE faltava, porque a checagem só
+ * dizia "o endereço não serve".
+ *
+ * ─── Como lê ───────────────────────────────────────────────────────────────
+ *
+ * Vírgula e travessão separam igual; depois procura-se O NÚMERO. O que vem
+ * antes é a rua, o que vem depois é bairro, cidade e estado — pulando os
+ * pedaços que são COMPLEMENTO (ver `PISTAS_DE_COMPLEMENTO`). Sem número ou sem
+ * bairro, devolve `null`: é o que vira pergunta fechada ao cliente, em vez de
+ * uma cotação de km zero.
+ */
+export function partesDoEndereco(texto: string): PartesDoEndereco | null {
+  const bruto = (texto ?? "").trim();
+  if (bruto === "") return null;
+
+  // Vírgula e travessão valem o mesmo. O travessão só separa quando tem espaço
+  // de um lado: "Rua Tenente-Coronel" é um nome, não duas partes.
+  let partes = bruto
+    .split(/\s*,\s*|\s+-\s+|\s+–\s+/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+
+  // O número pode vir GRUDADO na rua, com ou sem separadores depois:
+  // "Av. Beira Mar 1000 Meireles" e "Dom Carloto Távora 981 casa 3 - Itaoca".
+  // Quando nenhum pedaço COMEÇA por número, quebra-se o primeiro em volta do
+  // número que ele carrega.
+  if (!partes.some((p) => /^\d+[A-Za-z]?\b/.test(p))) {
+    const m = /^(.*?\S)\s+(\d+[A-Za-z]?)(?:\s+(\S.*))?$/.exec(partes[0]!);
+    if (m) {
+      partes = [m[1]!, m[2]!, ...(m[3] ? [m[3]] : []), ...partes.slice(1)];
+    }
+  }
+
+  const iNumero = partes.findIndex((p) => /^\d+[A-Za-z]?\b/.test(p));
+  if (iNumero <= 0) return null; // sem número, ou número sem rua antes
+
+  // O pedaço do número pode trazer o complemento grudado: "981 casa 3".
+  const mNum = /^(\d+[A-Za-z]?)\s*(.*)$/.exec(partes[iNumero]!)!;
+  const numero = mNum[1]!;
+  const grudado = (mNum[2] ?? "").trim();
+
+  const depois = partes.slice(iNumero + 1);
+  const complementos = grudado === "" ? [] : [grudado];
+  const resto: string[] = [];
+  for (const p of depois) {
+    if (resto.length === 0 && ehComplemento(p)) complementos.push(p);
+    else resto.push(p);
+  }
+  if (resto.length === 0) return null; // sem bairro
+
+  return {
+    rua: partes.slice(0, iNumero).join(" ").trim(),
+    numero,
+    complemento: complementos.join(" ").trim(),
+    bairro: resto[0]!,
+    cidade: resto[1] ?? "",
+    estado: resto[2] ?? "",
+  };
+}
+
+/**
  * Um endereço serve para cotar quando tem rua, número e bairro.
  *
  * A API aceita qualquer texto e **não reclama** de endereço inexistente — ela
@@ -166,12 +275,7 @@ export interface Montagem {
  * custo disso é alto — a agente perguntaria de novo algo que o cliente já disse.
  */
 export function enderecoServeParaCotar(texto: string): boolean {
-  const partes = texto
-    .split(",")
-    .map((p) => p.trim())
-    .filter((p) => p !== "");
-  if (partes.length < 3) return false;
-  return partes.some((p) => /\d/.test(p));
+  return partesDoEndereco(texto) !== null;
 }
 
 /**
@@ -231,23 +335,28 @@ export function montar(
  * CONTAGEM, e não uma lista de nomes de cidade que nunca estaria completa.
  */
 export function enderecoParaApi(texto: string): string {
-  const semAcento = (s: string) =>
-    s
+  const semAcento = (t: string) =>
+    t
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
       .toUpperCase()
       .trim();
 
-  const partes = texto
-    .split(",")
-    .map(semAcento)
-    .filter((p) => p !== "");
+  const p = partesDoEndereco(texto);
+  // Sem leitura possível, manda o texto normalizado e deixa a API decidir: a
+  // cotação já é barrada antes por `enderecoServeParaCotar`, e engolir o
+  // endereço aqui seria pior que mandá-lo cru.
+  if (!p) return semAcento(texto).replace(/\s*,\s*/g, ",");
 
-  // 3 = rua, número, bairro → faltam cidade e estado.
-  // 4 = + cidade (qualquer uma) → falta só o estado.
-  // 5+ = completo; nada se acrescenta.
-  if (partes.length === 3) partes.push(CIDADE_PADRAO, ESTADO_PADRAO);
-  else if (partes.length === 4) partes.push(ESTADO_PADRAO);
-
-  return partes.join(",");
+  // O complemento viaja junto do NÚMERO. É onde ele já ia quando o endereço
+  // vinha todo por vírgulas ("981 CASA 3"), e a transportadora geocodificou
+  // certo — medido em 01/11/2026. A API não tem campo próprio para ele.
+  const numero = [p.numero, p.complemento].filter((x) => x !== "").join(" ");
+  return [
+    semAcento(p.rua),
+    semAcento(numero),
+    semAcento(p.bairro),
+    semAcento(p.cidade) || CIDADE_PADRAO,
+    semAcento(p.estado) || ESTADO_PADRAO,
+  ].join(",");
 }

@@ -404,9 +404,28 @@ export const crmEntregasConfirmar: McpToolDefinition<typeof confirmarShape> = {
           valor_cotado: valorCentavos > 0 ? reais(valorCentavos) : null,
           payload: pedido.payload,
         },
+        // ⚠️ NÃO MANDE TRANSFERIR A CONVERSA. Medido em 01/11/2026, em conversa
+        // real: esta mensagem dizia "diga ao cliente E transfira". O modelo fez
+        // só a segunda parte, e como ele não falou nada no turno, o NÚCLEO
+        // mandou o aviso determinístico dele (`inbound-turn.ts`, o caminho de
+        // `seq === 0`) com o motivo `pediu_humano` — que é falso. O cliente
+        // acabou de confirmar uma entrega e leu "Claro! Já estou chamando
+        // alguém da equipe. No momento ninguém está disponível".
+        //
+        // A transferência era REDUNDANTE: o pedido já entra na fila da Central
+        // pela tela `/app/entregas` quando vai a TRANSFERIDO (ADR-0008). E ela
+        // custava caro: `force_human` deixa a agente MUDA naquela conversa até
+        // alguém clicar em "Devolver ao automático" — o pré-requisito que a B2
+        // descobriu do jeito difícil.
+        //
+        // Decisão do dono do produto em 01/11/2026: a ficha na tela basta.
         mensagem:
-          "esta conta está em observação: a Central cria a entrega no painel. Diga ao cliente que " +
-          "ela vai criar e avisar com o código, e transfira com a ficha.",
+          `pronto. O pedido ${pedido.seq} entrou na fila da Central, na tela de Entregas, e é lá ` +
+          "que alguém vai criá-lo no sistema da transportadora. NÃO transfira esta conversa: a " +
+          "Central já recebeu o pedido pela tela, e transferir só deixaria você mudo aqui. " +
+          `Agora FALE com o cliente, citando o número ${pedido.seq}: diga que o pedido está ` +
+          "registrado e que a Central vai criá-lo no sistema. NÃO prometa que alguém vai avisá-lo " +
+          "e NÃO dê prazo — se ele quiser saber do andamento depois, ele pergunta e você consulta.",
       };
     }
 
